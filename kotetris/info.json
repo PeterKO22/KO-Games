@@ -1,8 +1,8 @@
 {
   "id": "kotetris",
-  "title": "KO Tetris",
-  "description": "俄罗斯方块的KO版本，自动选择方块位置，答题可释放技能影响游戏进程",
-  "tags": ["俄罗斯方块", "教育游戏", "答题助威"],
+  "title": "KO俄罗斯方块",
+  "description": "自动选择最佳位置放置方块，答题获得能量释放技能：减速、清行、全屏清空。支持手工接管！",
+  "tags": ["益智", "经典", "俄罗斯方块"],
   "author": "AITE",
   "entry": "kotetris_game.html",
   "date": "2025-11-30"

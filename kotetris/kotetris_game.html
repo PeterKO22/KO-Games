@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KO Tetris - 答题俄罗斯方块</title>
+    <link rel="stylesheet" href="../common/ko_core.css">
+    <script src="../common/ko_core.js"></script>
+    <style>
+        #ko-game-canvas-area {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(180deg, #0a0a1a 0%, #1a1a3a 100%);
+        }
+        .game-container {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+        }
+        canvas {
+            border: 3px solid #4a4a8a;
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(100, 100, 255, 0.3);
+        }
+        .side-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            color: white;
+            font-family: 'Courier New', monospace;
+        }
+        .info-box {
+            background: rgba(0, 0, 0, 0.6);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #4a4a8a;
+            min-width: 120px;
+        }
+        .info-box h3 {
+            margin: 0 0 10px 0;
+            color: #ffd700;
+            font-size: 14px;
+        }
+        .info-box .value {
+            font-size: 24px;
+            color: #00ff88;
+        }
+        .next-piece-canvas {
+            width: 100px;
+            height: 80px;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 5px;
+        }
+        .mode-indicator {
+            position: absolute;
+            top: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 14px;
+            z-index: 100;
+        }
+        .mode-auto {
+            background: rgba(0, 200, 100, 0.8);
+            color: white;
+            box-shadow: 0 0 15px rgba(0, 200, 100, 0.5);
+        }
+        .mode-manual {
+            background: rgba(255, 100, 50, 0.9);
+            color: white;
+            box-shadow: 0 0 20px rgba(255, 100, 50, 0.8);
+            animation: pulse 0.5s infinite alternate;
+        }
+        .mode-slow {
+            background: rgba(100, 150, 255, 0.8);
+            color: white;
+            box-shadow: 0 0 15px rgba(100, 150, 255, 0.5);
+        }
+        @keyframes pulse {
+            from { transform: translateX(-50%) scale(1); }
+            to { transform: translateX(-50%) scale(1.05); }
+        }
+        .controls-hint {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 8px 15px;
+            border-radius: 15px;
+            color: #aaa;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+<script>
+// ==================== 游戏配置 ====================
+const gameConfig = {
+    id: 'kotetris',
+    title: 'KO Tetris - 答题俄罗斯方块',
+    description: '自动选择最佳位置，答题获得技能影响游戏！',
+    boosts: [
+        { 
+            id: 'slow_down', 
+            name: '减速10秒', 
+            cost: 5, 
+            desc: '下落速度减慢50%',
+            type: 'exclusive'
+        },
+        { 
+            id: 'clear_row', 
+            name: '清除底行', 
+            cost: 8, 
+            desc: '炸毁最底下一行',
+            type: 'exclusive'
+        },
+        { 
+            id: 'clear_all', 
+            name: '全屏清空', 
+            cost: 15, 
+            desc: '清空所有方块',
+            type: 'ultimate'
+        }
+    ],
+    
+    onInit: initGame,
+    onStart: startGameLoop,
+    onPause: pauseGame,
+    onResume: resumeGame,
+    onManualStart: enableManualMode,
+    onManualEnd: disableManualMode,
+    onBoostTrigger: handleBoost,
+    onAnswerCorrect: onAnswerCorrect
+};
+
+// ==================== 游戏常量 ====================
+const COLS = 10;
+const ROWS = 20;
+const BLOCK_SIZE = 28;
+const COLORS = ['', '#FF5252', '#FFD740', '#4CAF50', '#2196F3', '#9C27B0', '#FF9800', '#00BCD4'];
+
+// 7种经典方块形状
+const SHAPES = {
+    I: { shape: [[1,1,1,1]], color: 1 },
+    O: { shape: [[1,1],[1,1]], color: 2 },
+    T: { shape: [[0,1,0],[1,1,1]], color: 3 },
+    S: { shape: [[0,1,1],[1,1,0]], color: 4 },
+    Z: { shape: [[1,1,0],[0,1,1]], color: 5 },
+    J: { shape: [[1,0,0],[1,1,1]], color: 6 },
+    L: { shape: [[0,0,1],[1,1,1]], color: 7 }
+};
+const SHAPE_KEYS = Object.keys(SHAPES);
+
+// ==================== 游戏状态 ====================
+let canvas, ctx, nextCanvas, nextCtx;
+let board = [];
+let current = null;
+let next = null;
+let score = 0;
+let lines = 0;
+let level = 1;
+let dropInterval = 1000;
+let lastDrop = 0;
+let isRunning = false;
+let isPaused = false;
+let isManualMode = false;
+let isSlowMode = false;
+let slowModeTimer = null;
+let animationId = null;
+
+// ==================== 初始化 ====================
+function initGame(container) {
+    // 创建游戏容器
+    container.innerHTML = `
+        <div class="mode-indicator mode-auto" id="mode-indicator">🤖 自动模式</div>
+        <div class="game-container">
+            <canvas id="tetris-canvas"></canvas>
+            <div class="side-panel">
+                <div class="info-box">
+                    <h3>下一个</h3>
+                    <canvas class="next-piece-canvas" id="next-canvas"></canvas>
+                </div>
+                <div class="info-box">
+                    <h3>得分</h3>
+                    <div class="value" id="score-val">0</div>
+                </div>
+                <div class="info-box">
+                    <h3>消行</h3>
+                    <div class="value" id="lines-val">0</div>
+                </div>
+                <div class="info-box">
+                    <h3>等级</h3>
+                    <div class="value" id="level-val">1</div>
+                </div>
+            </div>
+        </div>
+        <div class="controls-hint" id="controls-hint">手工接管后: ← → 移动 | ↑ 旋转 | ↓ 软降 | 空格 硬降</div>
+    `;
+    
+    // 初始化画布
+    canvas = document.getElementById('tetris-canvas');
+    ctx = canvas.getContext('2d');
+    canvas.width = COLS * BLOCK_SIZE;
+    canvas.height = ROWS * BLOCK_SIZE;
+    
+    nextCanvas = document.getElementById('next-canvas');
+    nextCtx = nextCanvas.getContext('2d');
+    nextCanvas.width = 100;
+    nextCanvas.height = 80;
+    
+    // 初始化游戏板
+    resetBoard();
+    
+    // 键盘事件
+    document.addEventListener('keydown', handleKeyDown);
+    
+    // 初始绘制
+    draw();
+}
+
+function resetBoard() {
+    board = [];
+    for (let r = 0; r < ROWS; r++) {
+        board.push(new Array(COLS).fill(0));
+    }
+    score = 0;
+    lines = 0;
+    level = 1;
+    dropInterval = 1000;
+    current = null;
+    next = null;
+    isManualMode = false;
+    isSlowMode = false;
+    updateUI();
+}
+
+// ==================== 游戏循环 ====================
+function startGameLoop() {
+    isRunning = true;
+    isPaused = false;
+    resetBoard();
+    spawnPiece();
+    lastDrop = performance.now();
+    gameLoop();
+}
+
+function gameLoop(timestamp = 0) {
+    if (!isRunning || isPaused) return;
+    
+    const currentInterval = isSlowMode ? dropInterval * 2 : dropInterval;
+    
+    if (timestamp - lastDrop > currentInterval) {
+        if (isManualMode) {
+            // 手动模式：正常下落
+            if (!moveDown()) {
+                lockPiece();
+                clearLines();
+                if (!spawnPiece()) {
+                    gameOver();
+                    return;
+                }
+            }
+        } else {
+            // 自动模式：直接放到最佳位置
+            autoPlace();
+        }
+        lastDrop = timestamp;
+    }
+    
+    draw();
+    animationId = requestAnimationFrame(gameLoop);
+}
+
+function pauseGame() {
+    isPaused = true;
+}
+
+function resumeGame() {
+    isPaused = false;
+    lastDrop = performance.now();
+    gameLoop();
+}
+
+// ==================== 方块操作 ====================
+function spawnPiece() {
+    if (!next) {
+        next = createPiece();
+    }
+    current = next;
+    next = createPiece();
+    
+    // 检查是否能放置
+    if (checkCollision(current.shape, current.x, current.y)) {
+        return false;
+    }
+    
+    drawNextPiece();
+    return true;
+}
+
+function createPiece() {
+    const key = SHAPE_KEYS[Math.floor(Math.random() * SHAPE_KEYS.length)];
+    const template = SHAPES[key];
+    return {
+        shape: template.shape.map(row => [...row]),
+        color: template.color,
+        x: Math.floor((COLS - template.shape[0].length) / 2),
+        y: 0
+    };
+}
+
+function checkCollision(shape, x, y) {
+    for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+            if (shape[r][c]) {
+                const newX = x + c;
+                const newY = y + r;
+                if (newX < 0 || newX >= COLS || newY >= ROWS) return true;
+                if (newY >= 0 && board[newY][newX]) return true;
+            }
+        }
+    }
+    return false;
+}
+
+function moveDown() {
+    if (!checkCollision(current.shape, current.x, current.y + 1)) {
+        current.y++;
+        return true;
+    }
+    return false;
+}
+
+function moveLeft() {
+    if (!checkCollision(current.shape, current.x - 1, current.y)) {
+        current.x--;
+    }
+}
+
+function moveRight() {
+    if (!checkCollision(current.shape, current.x + 1, current.y)) {
+        current.x++;
+    }
+}
+
+function rotate() {
+    const rotated = current.shape[0].map((_, i) => 
+        current.shape.map(row => row[i]).reverse()
+    );
+    if (!checkCollision(rotated, current.x, current.y)) {
+        current.shape = rotated;
+    }
+}
+
+function hardDrop() {
+    while (moveDown()) {}
+    lockPiece();
+    clearLines();
+    if (!spawnPiece()) {
+        gameOver();
+    }
+}
+
+function lockPiece() {
+    for (let r = 0; r < current.shape.length; r++) {
+        for (let c = 0; c < current.shape[r].length; c++) {
+            if (current.shape[r][c]) {
+                const y = current.y + r;
+                const x = current.x + c;
+                if (y >= 0) {
+                    board[y][x] = current.color;
+                }
+            }
+        }
+    }
+}
+
+// ==================== 自动模式 ====================
+function autoPlace() {
+    if (!current) return;
+    
+    const best = findBestPosition();
+    
+    // 直接放置到最佳位置
+    current.shape = best.shape;
+    current.x = best.x;
+    current.y = best.y;
+    
+    // 显示下落动画效果
+    lockPiece();
+    clearLines();
+    
+    if (!spawnPiece()) {
+        gameOver();
+    }
+}
+
+function findBestPosition() {
+    let bestScore = -Infinity;
+    let bestPos = { x: current.x, y: current.y, shape: current.shape };
+    
+    // 尝试所有旋转
+    let shape = current.shape.map(row => [...row]);
+    for (let rot = 0; rot < 4; rot++) {
+        // 尝试所有列位置
+        for (let x = -2; x < COLS + 2; x++) {
+            // 找到下落位置
+            let y = 0;
+            while (!checkCollision(shape, x, y + 1)) {
+                y++;
+            }
+            
+            if (!checkCollision(shape, x, y)) {
+                const score = evaluatePosition(shape, x, y);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPos = { x, y, shape: shape.map(row => [...row]) };
+                }
+            }
+        }
+        // 旋转
+        shape = shape[0].map((_, i) => shape.map(row => row[i]).reverse());
+    }
+    
+    return bestPos;
+}
+
+function evaluatePosition(shape, x, y) {
+    // 模拟放置
+    const testBoard = board.map(row => [...row]);
+    for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+            if (shape[r][c] && y + r >= 0 && y + r < ROWS && x + c >= 0 && x + c < COLS) {
+                testBoard[y + r][x + c] = 1;
+            }
+        }
+    }
+    
+    let score = 0;
+    
+    // 1. 消除的行数 (最重要)
+    let clearedLines = 0;
+    for (let r = 0; r < ROWS; r++) {
+        if (testBoard[r].every(cell => cell !== 0)) {
+            clearedLines++;
+        }
+    }
+    score += clearedLines * 1000;
+    
+    // 2. 放置高度 (越低越好)
+    score += (ROWS - y) * 10;
+    
+    // 3. 避免空洞
+    let holes = 0;
+    for (let c = 0; c < COLS; c++) {
+        let foundBlock = false;
+        for (let r = 0; r < ROWS; r++) {
+            if (testBoard[r][c]) foundBlock = true;
+            else if (foundBlock) holes++;
+        }
+    }
+    score -= holes * 50;
+    
+    // 4. 表面平整度
+    let bumpiness = 0;
+    let heights = [];
+    for (let c = 0; c < COLS; c++) {
+        let h = 0;
+        for (let r = 0; r < ROWS; r++) {
+            if (testBoard[r][c]) { h = ROWS - r; break; }
+        }
+        heights.push(h);
+    }
+    for (let i = 0; i < heights.length - 1; i++) {
+        bumpiness += Math.abs(heights[i] - heights[i + 1]);
+    }
+    score -= bumpiness * 5;
+    
+    return score;
+}
+
+// ==================== 消行 ====================
+function clearLines() {
+    let cleared = 0;
+    for (let r = ROWS - 1; r >= 0; r--) {
+        if (board[r].every(cell => cell !== 0)) {
+            board.splice(r, 1);
+            board.unshift(new Array(COLS).fill(0));
+            cleared++;
+            r++; // 重新检查当前行
+        }
+    }
+    
+    if (cleared > 0) {
+        lines += cleared;
+        // 分数：1行100，2行300，3行500，4行800
+        const points = [0, 100, 300, 500, 800];
+        score += points[cleared] * level;
+        level = Math.floor(lines / 10) + 1;
+        dropInterval = Math.max(100, 1000 - (level - 1) * 80);
+        updateUI();
+        
+        // 播放消除音效
+        playSound('clear');
+    }
+}
+
+// ==================== 技能处理 ====================
+function handleBoost(boostId) {
+    switch (boostId) {
+        case 'slow_down':
+            activateSlowMode();
+            return true;
+        case 'clear_row':
+            clearBottomRow();
+            return true;
+        case 'clear_all':
+            clearAllRows();
+            return true;
+    }
+    return false;
+}
+
+function activateSlowMode() {
+    isSlowMode = true;
+    updateModeIndicator();
+    playSound('powerup');
+    
+    // 10秒后恢复
+    if (slowModeTimer) clearTimeout(slowModeTimer);
+    slowModeTimer = setTimeout(() => {
+        isSlowMode = false;
+        updateModeIndicator();
+    }, 10000);
+}
+
+function clearBottomRow() {
+    // 找到最底下有方块的行
+    for (let r = ROWS - 1; r >= 0; r--) {
+        if (board[r].some(cell => cell !== 0)) {
+            // 清除该行
+            board.splice(r, 1);
+            board.unshift(new Array(COLS).fill(0));
+            lines++;
+            score += 100;
+            updateUI();
+            playSound('explosion');
+            
+            // 闪烁效果
+            flashScreen('#ff5252');
+            break;
+        }
+    }
+}
+
+function clearAllRows() {
+    // 清空整个游戏板
+    let clearedRows = 0;
+    for (let r = 0; r < ROWS; r++) {
+        if (board[r].some(cell => cell !== 0)) {
+            clearedRows++;
+        }
+        board[r] = new Array(COLS).fill(0);
+    }
+    
+    if (clearedRows > 0) {
+        lines += clearedRows;
+        score += clearedRows * 50;
+        updateUI();
+        playSound('ultimate');
+        flashScreen('#ffd700');
+    }
+}
+
+// ==================== 手工接管 ====================
+function enableManualMode() {
+    isManualMode = true;
+    updateModeIndicator();
+}
+
+function disableManualMode() {
+    isManualMode = false;
+    updateModeIndicator();
+}
+
+function handleKeyDown(e) {
+    if (!isRunning || isPaused || !current) return;
+    if (!isManualMode) return; // 只有手工模式才响应
+    
+    switch (e.key) {
+        case 'ArrowLeft':
+            moveLeft();
+            break;
+        case 'ArrowRight':
+            moveRight();
+            break;
+        case 'ArrowDown':
+            if (moveDown()) {
+                score += 1;
+                updateUI();
+            }
+            break;
+        case 'ArrowUp':
+            rotate();
+            break;
+        case ' ':
+            hardDrop();
+            break;
+    }
+    draw();
+}
+
+function onAnswerCorrect() {
+    // 答对题目的额外奖励
+    score += 50;
+    updateUI();
+}
+
+// ==================== 绘制 ====================
+function draw() {
+    // 清空画布
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    // 绘制网格
+    ctx.strokeStyle = '#1a1a3a';
+    ctx.lineWidth = 1;
+    for (let r = 0; r <= ROWS; r++) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * BLOCK_SIZE);
+        ctx.lineTo(canvas.width, r * BLOCK_SIZE);
+        ctx.stroke();
+    }
+    for (let c = 0; c <= COLS; c++) {
+        ctx.beginPath();
+        ctx.moveTo(c * BLOCK_SIZE, 0);
+        ctx.lineTo(c * BLOCK_SIZE, canvas.height);
+        ctx.stroke();
+    }
+    
+    // 绘制已放置的方块
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (board[r][c]) {
+                drawBlock(ctx, c, r, COLORS[board[r][c]]);
+            }
+        }
+    }
+    
+    // 绘制当前方块
+    if (current) {
+        // 绘制投影
+        let ghostY = current.y;
+        while (!checkCollision(current.shape, current.x, ghostY + 1)) {
+            ghostY++;
+        }
+        for (let r = 0; r < current.shape.length; r++) {
+            for (let c = 0; c < current.shape[r].length; c++) {
+                if (current.shape[r][c]) {
+                    drawBlock(ctx, current.x + c, ghostY + r, COLORS[current.color], 0.3);
+                }
+            }
+        }
+        
+        // 绘制实际方块
+        for (let r = 0; r < current.shape.length; r++) {
+            for (let c = 0; c < current.shape[r].length; c++) {
+                if (current.shape[r][c]) {
+                    drawBlock(ctx, current.x + c, current.y + r, COLORS[current.color]);
+                }
+            }
+        }
+    }
+}
+
+function drawBlock(context, x, y, color, alpha = 1) {
+    const padding = 2;
+    context.globalAlpha = alpha;
+    context.fillStyle = color;
+    context.fillRect(
+        x * BLOCK_SIZE + padding,
+        y * BLOCK_SIZE + padding,
+        BLOCK_SIZE - padding * 2,
+        BLOCK_SIZE - padding * 2
+    );
+    
+    // 高光效果
+    context.fillStyle = 'rgba(255,255,255,0.3)';
+    context.fillRect(
+        x * BLOCK_SIZE + padding,
+        y * BLOCK_SIZE + padding,
+        BLOCK_SIZE - padding * 2,
+        (BLOCK_SIZE - padding * 2) / 3
+    );
+    
+    context.globalAlpha = 1;
+}
+
+function drawNextPiece() {
+    nextCtx.fillStyle = '#0a0a1a';
+    nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+    
+    if (!next) return;
+    
+    const blockSize = 18;
+    const offsetX = (nextCanvas.width - next.shape[0].length * blockSize) / 2;
+    const offsetY = (nextCanvas.height - next.shape.length * blockSize) / 2;
+    
+    for (let r = 0; r < next.shape.length; r++) {
+        for (let c = 0; c < next.shape[r].length; c++) {
+            if (next.shape[r][c]) {
+                nextCtx.fillStyle = COLORS[next.color];
+                nextCtx.fillRect(
+                    offsetX + c * blockSize + 1,
+                    offsetY + r * blockSize + 1,
+                    blockSize - 2,
+                    blockSize - 2
+                );
+            }
+        }
+    }
+}
+
+// ==================== UI 更新 ====================
+function updateUI() {
+    const scoreEl = document.getElementById('score-val');
+    const linesEl = document.getElementById('lines-val');
+    const levelEl = document.getElementById('level-val');
+    
+    if (scoreEl) scoreEl.textContent = score;
+    if (linesEl) linesEl.textContent = lines;
+    if (levelEl) levelEl.textContent = level;
+}
+
+function updateModeIndicator() {
+    const indicator = document.getElementById('mode-indicator');
+    if (!indicator) return;
+    
+    if (isManualMode) {
+        indicator.className = 'mode-indicator mode-manual';
+        indicator.textContent = '🎮 手工模式';
+    } else if (isSlowMode) {
+        indicator.className = 'mode-indicator mode-slow';
+        indicator.textContent = '🐢 减速中...';
+    } else {
+        indicator.className = 'mode-indicator mode-auto';
+        indicator.textContent = '🤖 自动模式';
+    }
+}
+
+// ==================== 音效与特效 ====================
+function playSound(type) {
+    // 简单的音效提示（可以替换为实际音效）
+    console.log(`Sound: ${type}`);
+}
+
+function flashScreen(color) {
+    const flash = document.createElement('div');
+    flash.style.cssText = `
+        position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+        background: ${color}; opacity: 0.5; z-index: 9999;
+        pointer-events: none; animation: fadeOut 0.3s forwards;
+    `;
+    document.body.appendChild(flash);
+    setTimeout(() => flash.remove(), 300);
+}
+
+// 添加 fadeOut 动画
+const style = document.createElement('style');
+style.textContent = `@keyframes fadeOut { to { opacity: 0; } }`;
+document.head.appendChild(style);
+
+// ==================== 游戏结束 ====================
+function gameOver() {
+    isRunning = false;
+    if (animationId) cancelAnimationFrame(animationId);
+    
+    // 显示游戏结束覆盖层
+    const overlay = document.getElementById('ko-game-overlay');
+    if (overlay) {
+        KOCore.updateOverlayContent(overlay, 'gameOver');
+    }
+}
+
+// ==================== 初始化 KOCore ====================
+KOCore.init(gameConfig);
+</script>
+</body>
+</html>

@@ -257,6 +257,60 @@ class KOCore {
         }
     }
 
+    // --- 能量库存系统 (所有游戏通用) ---
+    // 存入：损失10%手续费
+    // 取出：每次只能取库存的10%
+    static exchangeEnergy(action) {
+        if (action === 'deposit') {
+            // 存入：当前能量全部存入，损失10%
+            if (this.energy <= 0) {
+                this.showBuffEffect('❌ 没有能量可存');
+                return;
+            }
+            const depositAmount = this.energy;
+            const actualDeposit = Math.floor(depositAmount * 0.9); // 损失10%
+            const fee = depositAmount - actualDeposit;
+            
+            this.user.inventoryEnergy = (this.user.inventoryEnergy || 0) + actualDeposit;
+            this.energy = 0;
+            
+            this.saveUser();
+            this.updateEnergyUI();
+            this.updateStockUI();
+            this.saveGameProgress();
+            
+            this.showBuffEffect(`📥 存入 ${actualDeposit}⚡ (手续费 ${fee})`);
+            console.log(`Deposited ${depositAmount}, actual: ${actualDeposit}, fee: ${fee}, stock: ${this.user.inventoryEnergy}`);
+            
+        } else if (action === 'withdraw') {
+            // 取出：只能取库存的10%
+            const stock = this.user.inventoryEnergy || 0;
+            if (stock <= 0) {
+                this.showBuffEffect('❌ 库存为空');
+                return;
+            }
+            const withdrawAmount = Math.max(1, Math.floor(stock * 0.1)); // 至少取出1点
+            
+            this.user.inventoryEnergy = stock - withdrawAmount;
+            this.energy += withdrawAmount;
+            
+            this.saveUser();
+            this.updateEnergyUI();
+            this.updateStockUI();
+            this.saveGameProgress();
+            
+            this.showBuffEffect(`📤 取出 ${withdrawAmount}⚡`);
+            console.log(`Withdrew ${withdrawAmount}, remaining stock: ${this.user.inventoryEnergy}`);
+        }
+    }
+    
+    static updateStockUI() {
+        const stockEl = document.getElementById('ko-stock-val');
+        if (stockEl) {
+            stockEl.textContent = this.user.inventoryEnergy || 0;
+        }
+    }
+
     // --- 全局进度保存/加载 (KO Games统一管理) ---
     static GLOBAL_PROGRESS_KEY = 'ko_global_progress';
     
@@ -485,10 +539,10 @@ class KOCore {
                 </div>
                 <div class="ko-level-display" id="ko-level-display"></div>
                 
-                <div style="margin-left:20px; display:flex; align-items:center; gap:5px; background:rgba(0,0,0,0.3); padding:5px 10px; border-radius:20px;">
-                    <span style="color:#ffd700; font-size:12px;">${this.t('stock')}: <span id="ko-stock-val">${this.user.inventoryEnergy || 0}</span></span>
-                    <button onclick="KOCore.exchangeEnergy('withdraw')" title="Load 10% stock" style="background:#00e676;border:none;border-radius:50%;width:20px;height:20px;cursor:pointer;color:#000;font-weight:bold;">↓</button>
-                    <button onclick="KOCore.exchangeEnergy('deposit')" title="Save (10% fee)" style="background:#ff5252;border:none;border-radius:50%;width:20px;height:20px;cursor:pointer;color:#fff;font-weight:bold;">↑</button>
+                <div style="margin-left:20px; display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.4); padding:8px 15px; border-radius:25px; border:1px solid #4a4a8a;">
+                    <span style="color:#ffd700; font-size:14px; font-weight:bold;">🏦 <span id="ko-stock-val">${this.user.inventoryEnergy || 0}</span></span>
+                    <button id="btn-withdraw" onclick="KOCore.exchangeEnergy('withdraw')" title="取出库存10%" style="background:linear-gradient(135deg,#00e676,#00c853);border:none;border-radius:15px;padding:4px 10px;cursor:pointer;color:#000;font-weight:bold;font-size:11px;">取出</button>
+                    <button id="btn-deposit" onclick="KOCore.exchangeEnergy('deposit')" title="存入(手续费10%)" style="background:linear-gradient(135deg,#ff5252,#d32f2f);border:none;border-radius:15px;padding:4px 10px;cursor:pointer;color:#fff;font-weight:bold;font-size:11px;">存入</button>
                 </div>
             </div>
             <div style="display:flex; gap:10px">

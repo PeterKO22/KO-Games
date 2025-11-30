@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temp files
+*.tmp
+*.temp
+
+# User data (keep structure, ignore content)
+recording_storage/*
+!recording_storage/.gitkeep
+
+# Local config
+.env
+*.local
+
+# Build artifacts
+dist/
+build/
+

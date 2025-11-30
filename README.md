@@ -2,9 +2,23 @@
 
 # KO-Games 🎮
 
+[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](https://github.com/your-repo/KO-Games)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.8+-yellow.svg)](https://python.org)
+
 **KO 游戏中心** - 专为 5-12 岁小朋友设计的教育游戏平台
 
 通过游戏化学习，让孩子在玩游戏的同时掌握数学、英语、语文、科学等知识。核心理念是"**答题助威**"：孩子通过答对题目获取能量，能量可用于释放技能帮助游戏角色战斗。
+
+### 🖼️ 预览
+
+**游戏中心首页**
+
+![KO游戏中心首页](assets/homepage.png)
+
+**游戏答题界面** - 上方是游戏画面，下方是答题区和技能区
+
+![游戏答题界面](assets/gameplay.png)
 
 ---
 
@@ -436,33 +450,45 @@ english.word,low,Apple的意思是?,苹果,香蕉,梨子,橙子
 
 ```
 KO-Games/
-├── game_server.py         # Python 后端服务器
-├── start.sh / start.bat   # 启动脚本
-├── index.html             # 游戏中心首页
-├── questions.html         # 题库管理页
-├── settings.html          # 家长控制页
-├── create.html            # 创意中心页
-├── admin.html             # 管理后台页
-├── build_center.py        # 游戏索引构建脚本
+├── game_server.py          # Python 后端服务器 (主入口)
+├── start.sh / start.bat    # 启动脚本
+├── index.html              # 游戏中心首页
+├── questions.html          # 题库管理页
+├── settings.html           # 家长控制页
+├── create.html             # 创意中心页
+├── admin.html              # 管理后台页
+├── README.md               # 项目说明文档
+├── START.md                # 快速启动指南
+├── PROJECT_REVIEW.md       # 项目设计评审
 │
-├── common/                # 公共资源
-│   ├── ko_core.js         # KOCore 核心框架
-│   └── ko_core.css        # 公共样式
+├── common/                 # 🔧 公共资源
+│   ├── ko_core.js          # KOCore 核心框架
+│   └── ko_core.css         # 公共样式
 │
-├── data/                  # 数据文件
-│   └── question_bank.json # 题库数据
+├── assets/                 # 🖼️ 静态资源
+│   ├── homepage.png        # 首页截图
+│   └── gameplay.png        # 游戏截图
 │
-├── tank/                  # 游戏：机甲坦克
-├── deep_blue/             # 游戏：深蓝海战
-├── star_guardian/         # 游戏：星际守护者
-├── star_collector/        # 游戏：星星收集者
-├── math_journey/          # 游戏：KK的西游大乱斗
+├── data/                   # 📊 数据文件
+│   ├── question_bank.json  # 题库数据
+│   ├── math_questions.csv  # 数学题库模板
+│   ├── english_questions.csv # 英语题库模板
+│   └── riddle_questions.csv  # 谜语题库模板
 │
-├── user_projects/         # 用户创建的游戏
+├── tools/                  # 🛠️ 工具脚本
+│   ├── build_center.py     # 游戏索引构建
+│   ├── generate_math_csv.py    # 数学题生成器
+│   ├── generate_english_csv.py # 英语题生成器
+│   └── generate_riddles.py     # 谜语题生成器
 │
-├── math_questions.csv     # 数学题库模板
-├── english_questions.csv  # 英语题库模板
-└── riddle_questions.csv   # 谜语题库模板
+├── tank/                   # 🎮 游戏：欧文的变形机甲坦克
+├── deep_blue/              # 🎮 游戏：深蓝海战
+├── star_guardian/          # 🎮 游戏：星际守护者
+├── star_collector/         # 🎮 游戏：星星收集者
+├── math_journey/           # 🎮 游戏：KK的西游大乱斗
+├── kotetris/               # 🎮 游戏：KO俄罗斯方块
+│
+└── user_projects/          # 👤 用户创建的游戏
 ```
 
 ---

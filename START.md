@@ -1,3 +1,5 @@
+> **Games Built by Children for Children, using AI Tools. Auto playing, make role stronger by answer questions.**
+
 # KO Games 启动指南
 
 ## 🚀 快速启动

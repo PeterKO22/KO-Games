@@ -1,3 +1,5 @@
+> **Games Built by Children for Children, using AI Tools. Auto playing, make role stronger by answer questions.**
+
 # KO-Games 项目回顾检查报告
 
 **检查日期**: 2025-11-30  

@@ -1,3 +1,5 @@
+> **Games Built by Children for Children, using AI Tools. Auto playing, make role stronger by answer questions.**
+
 # KO-Games 🎮
 
 **KO 游戏中心** - 专为 5-12 岁小朋友设计的教育游戏平台

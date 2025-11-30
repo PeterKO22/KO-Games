@@ -1,0 +1,9 @@
+{
+    "id": "math_journey",
+    "title": "KK的西游大乱斗",
+    "description": "选择孙悟空、唐僧、猪八戒或沙悟净，自由移动战斗，答题充能释放必杀技，击败妖怪BOSS！",
+    "tags": ["西游记", "动作", "益智"],
+    "author": "KK",
+    "entry": "math_journey_game.html",
+    "date": "2025-11-30"
+}

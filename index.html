@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KO Game Center | 小朋友的游戏基地</title>
+    <link rel="stylesheet" href="common/ko_core.css">
+    <script src="common/ko_core.js"></script>
+    <style>
+        :root {
+            --bg-color: #0f0f1a;
+            --card-bg: #1a1a2e;
+            --primary: #e94560;
+            --secondary: #0f3460;
+            --text-main: #ffffff;
+            --text-sub: #a0a0a0;
+            --font-main: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: var(--font-main);
+            padding-bottom: 50px;
+            /* Override ko_core.css defaults for portal page */
+            overflow: auto !important; 
+            user-select: auto !important;
+        }
+
+        /* Header */
+        header {
+            background: linear-gradient(180deg, rgba(22,33,62,0.8) 0%, rgba(15,15,26,0) 100%);
+            padding: 40px 20px;
+            text-align: center;
+            margin-bottom: 30px;
+            position: relative;
+        }
+        
+        h1 {
+            font-size: 3.5rem;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            color: var(--primary);
+            text-shadow: 0 0 20px rgba(233, 69, 96, 0.6);
+            margin-bottom: 10px;
+            font-weight: 900;
+        }
+        
+        .subtitle {
+            color: var(--text-sub);
+            font-size: 1.2rem;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .settings-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            align-items: flex-start;
+        }
+        
+        .setting-btn {
+            background: rgba(0,0,0,0.5);
+            border: 1px solid var(--secondary);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+            text-decoration: none;
+        }
+
+        #active-banks {
+            font-size: 13px; color: #ffd700; background: rgba(0,0,0,0.6);
+            padding: 5px 10px; border-radius: 5px; border: 1px solid #333;
+            margin-top: 10px;
+        }
+
+        /* Filter Bar */
+        .filter-bar {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 40px;
+            flex-wrap: wrap;
+            padding: 0 20px;
+        }
+        
+        .filter-btn {
+            background: transparent;
+            border: 2px solid var(--secondary);
+            color: var(--text-sub);
+            padding: 8px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        
+        .filter-btn:hover, .filter-btn.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: white;
+            box-shadow: 0 0 15px rgba(233, 69, 96, 0.4);
+        }
+
+        /* Grid */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+        
+        .game-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 30px;
+        }
+
+        /* Game Card */
+        .game-card {
+            background: var(--card-bg);
+            border-radius: 15px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.05);
+            transition: transform 0.3s, box-shadow 0.3s;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+        
+        .game-card:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border-color: var(--secondary);
+        }
+
+        .card-thumb {
+            width: 100%;
+            height: 180px;
+            object-fit: cover;
+            background: #000;
+            border-bottom: 2px solid var(--secondary);
+        }
+
+        .card-content {
+            padding: 20px;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .card-title {
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+            color: var(--primary);
+            font-weight: bold;
+        }
+        
+        .card-desc {
+            font-size: 0.95rem;
+            color: var(--text-sub);
+            margin-bottom: 20px;
+            line-height: 1.4;
+            flex-grow: 1;
+        }
+
+        .card-tags {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .tag {
+            background: rgba(15, 52, 96, 0.5);
+            color: #8ca0c9;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+        }
+
+        .play-btn {
+            display: block;
+            text-align: center;
+            background: linear-gradient(90deg, var(--secondary) 0%, var(--primary) 100%);
+            color: white;
+            text-decoration: none;
+            padding: 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            transition: opacity 0.2s;
+        }
+        
+        .play-btn:hover {
+            opacity: 0.9;
+        }
+
+        /* Footer */
+        .user-guide-section {
+            margin-top: 60px;
+            padding: 40px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+        }
+        
+        .section-title {
+            text-align: center;
+            color: var(--primary);
+            font-size: 2rem;
+            margin-bottom: 40px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        
+        .guide-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 30px;
+        }
+        
+        .guide-card {
+            background: rgba(15, 52, 96, 0.3);
+            padding: 25px;
+            border-radius: 15px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            transition: transform 0.3s;
+        }
+        
+        .guide-card:hover {
+            transform: translateY(-5px);
+            background: rgba(15, 52, 96, 0.5);
+            border-color: var(--primary);
+        }
+        
+        .guide-icon {
+            font-size: 3rem;
+            margin-bottom: 15px;
+            display: block;
+        }
+        
+        .guide-card h3 {
+            color: #fff;
+            margin-bottom: 10px;
+            font-size: 1.2rem;
+        }
+        
+        .guide-card p {
+            color: var(--text-sub);
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        footer {
+            margin-top: 60px;
+            text-align: center;
+            color: #555;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="settings-panel">
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <select id="langSelect" class="setting-btn" onchange="changeLang()">
+                    <option value="zh">🇨🇳 中文</option>
+                    <option value="en">🇺🇸 English</option>
+                </select>
+                <a href="settings.html" class="setting-btn">🛡️ 家长控制 / Parent</a>
+                <a href="questions.html" class="setting-btn">📚 题库管理 / Questions</a>
+            </div>
+            <div id="active-banks">加载中...</div>
+            <div id="global-progress" style="font-size:12px; color:#00e676; background:rgba(0,0,0,0.6); padding:5px 10px; border-radius:5px; border:1px solid #333; margin-top:5px;"></div>
+        </div>
+
+        <div style="position:absolute; top:20px; right:20px; z-index:100;">
+            <div class="ko-user-info" style="background:rgba(0,0,0,0.6); padding:5px 15px; border-radius:20px; cursor:pointer;" onclick="toggleAuth()">
+                <div class="ko-avatar">👤</div>
+                <div class="ko-username" id="ko-username">游客</div>
+            </div>
+            <div id="create-btn-area" style="margin-top:10px; text-align:right; display:none;">
+                <a href="create.html" class="play-btn" style="background:linear-gradient(90deg, #FF9800, #FF5722); font-size:14px;">✨ 创作游戏</a>
+            </div>
+        </div>
+        <h1 id="title">KO游戏中心</h1>
+        <p class="subtitle" id="subtitle">创意无极限 · 玩出新花样</p>
+    </header>
+
+    <div class="container">
+        <!-- Filter Buttons -->
+        <div class="filter-bar">
+            <button class="filter-btn active" onclick="filterGames('all', this)" id="btn-all">全部游戏</button>
+            <!-- Categories -->
+            <button class="filter-btn" onclick="filterGames('数学', this)">数学</button>
+            <button class="filter-btn" onclick="filterGames('射击', this)">射击</button>
+            <button class="filter-btn" onclick="filterGames('动作', this)">动作</button>
+            <button class="filter-btn" onclick="filterGames('益智', this)">益智</button>
+            <button class="filter-btn" onclick="filterGames('冒险', this)">冒险</button>
+        </div>
+
+        <!-- Game Grid -->
+        <div class="game-grid" id="game-grid">
+            <!-- Games will be loaded dynamically from API -->
+        </div>
+        
+        <!-- Fallback static games (API加载失败时的备用) -->
+        <div class="game-grid" id="static-game-grid" style="display:none;">
+        <div class="game-card" data-tags="射击,动作,机甲">
+            <img src="tank/thumbnail.svg" alt="欧文的变形机甲坦克" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">欧文的变形机甲坦克</div>
+                <div class="card-desc">控制可以变形的超级机甲，在坦克和机甲形态间切换，消灭所有敌人！</div>
+                <div class="card-tags">
+                    <span class="tag">射击</span><span class="tag">动作</span><span class="tag">机甲</span>
+                </div>
+                <a href="tank/tank_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="射击,冒险,BOSS战">
+            <img src="deep_blue/thumbnail.svg" alt="深蓝海战" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">深蓝海战</div>
+                <div class="card-desc">驾驶战机潜入深海，对抗敌方舰队，击败巨型BOSS寻找宝藏。</div>
+                <div class="card-tags">
+                    <span class="tag">射击</span><span class="tag">冒险</span><span class="tag">BOSS战</span>
+                </div>
+                <a href="deep_blue/deep_blue_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="飞行,射击,反应">
+            <img src="star_guardian/thumbnail.svg" alt="星际守护者" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">星际守护者</div>
+                <div class="card-desc">移动鼠标控制飞船，自动射击，在漫天星河中守护家园。</div>
+                <div class="card-tags">
+                    <span class="tag">飞行</span><span class="tag">射击</span><span class="tag">反应</span>
+                </div>
+                <a href="star_guardian/star_guardian_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="动作,收集,冒险">
+            <img src="star_collector/thumbnail.svg" alt="星星收集者" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">星星收集者</div>
+                <div class="card-desc">操控精灵在星空中自由飞行，收集星星，躲避并击退怪物！</div>
+                <div class="card-tags">
+                    <span class="tag">动作</span><span class="tag">收集</span><span class="tag">冒险</span>
+                </div>
+                <a href="star_collector/star_collector_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="西游记,动作,益智">
+            <img src="math_journey/thumbnail.svg" alt="KK的西游大乱斗" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">KK的西游大乱斗</div>
+                <div class="card-desc">选择孙悟空或唐僧，通过答题获取神兵宝甲，击败妖怪BOSS！</div>
+                <div class="card-tags">
+                    <span class="tag">西游记</span><span class="tag">动作</span><span class="tag">益智</span>
+                </div>
+                <a href="math_journey/math_journey_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        </div>
+
+        <!-- User Guide Section -->
+        <div class="user-guide-section">
+            <h2 class="section-title" id="guide-title">📖 新手指南 / User Guide</h2>
+            
+            <div class="guide-grid">
+                <div class="guide-card">
+                    <div class="guide-icon">🎮</div>
+                    <h3 class="guide-h3-play">如何开始 / How to Play</h3>
+                    <p class="guide-p-play">点击任意游戏卡片上的"<b>立即开始</b>"进入游戏。游戏采用<b>自动战斗</b>模式，你的角色会自动攻击敌人，无需手动操作！</p>
+                </div>
+                
+                <div class="guide-card">
+                    <div class="guide-icon">⚡</div>
+                    <h3 class="guide-h3-energy">答题充能 / Charge Energy</h3>
+                    <p class="guide-p-energy">屏幕下方是<b>答题板</b>，同时显示3道题目。点击正确答案获得能量，题目越难能量越多！
+                    <br><small style="color:#ffd700;">🟢 简单(x1) 🟡 中等(x3) 🔴 困难(x6)</small></p>
+                </div>
+                
+                <div class="guide-card">
+                    <div class="guide-icon">🔥</div>
+                    <h3 class="guide-h3-skill">释放必杀 / Use Skills</h3>
+                    <p class="guide-p-skill">能量积攒后，点击右侧<b>技能按钮</b>释放必杀技！还可以激活"<b>手工接管</b>"亲自用键盘/鼠标控制角色60秒！</p>
+                </div>
+                
+                <div class="guide-card">
+                    <div class="guide-icon">✨</div>
+                    <h3 class="guide-h3-create">创作游戏 / Create Game</h3>
+                    <p class="guide-p-create">登录后点击右上角"<b>✨ 创作游戏</b>"，说出你的创意（可以语音输入），AI 会帮你生成独一无二的游戏！</p>
+                </div>
+            </div>
+            
+            <!-- Detailed Guide -->
+            <div style="margin-top:40px; padding:30px; background:rgba(15,52,96,0.3); border-radius:15px; border:1px solid rgba(233,69,96,0.3);">
+                <h3 style="color:#e94560; margin-bottom:20px; font-size:1.5rem;">📚 详细操作说明</h3>
+                
+                <div style="display:grid; gap:25px;">
+                    <!-- 游戏界面说明 -->
+                    <div>
+                        <h4 style="color:#00e676; margin-bottom:10px;">🖥️ 游戏界面布局</h4>
+                        <div style="color:#aaa; line-height:1.8;">
+                            <p>• <b>上方区域</b>：游戏主画面，角色自动战斗</p>
+                            <p>• <b>下方左侧</b>：答题板，显示3道待答题目</p>
+                            <p>• <b>下方右侧</b>：技能面板（必杀技、专属增益、通用增益）</p>
+                            <p>• <b>顶部状态栏</b>：能量值、关卡进度、计时器</p>
+                        </div>
+                    </div>
+                    
+                    <!-- 答题流程 -->
+                    <div>
+                        <h4 style="color:#00e676; margin-bottom:10px;">📝 答题流程</h4>
+                        <div style="color:#aaa; line-height:1.8;">
+                            <p>1️⃣ 查看题目卡片上的问题</p>
+                            <p>2️⃣ 点击你认为正确的答案按钮（A/B/C/D）</p>
+                            <p>3️⃣ 答对：获得能量 ✅ | 答错：扣一半分，重新作答 🔄</p>
+                            <p>4️⃣ 答完3题后自动刷新新题目</p>
+                        </div>
+                    </div>
+                    
+                    <!-- 能量系统 -->
+                    <div>
+                        <h4 style="color:#00e676; margin-bottom:10px;">⚡ 能量系统</h4>
+                        <div style="color:#aaa; line-height:1.8;">
+                            <p>• 能量通过<b>答对题目</b>获得，难度越高能量越多</p>
+                            <p>• 能量<b>跨游戏通用</b>，可以在不同游戏中使用</p>
+                            <p>• 游戏进度和能量会<b>自动保存</b>（24小时有效）</p>
+                            <p>• 每答对<b>10题</b>会进入"充电时间"，休息片刻</p>
+                            <p>• 答对<b>30题</b>后触发 BOSS 战！</p>
+                        </div>
+                    </div>
+                    
+                    <!-- 技能说明 -->
+                    <div>
+                        <h4 style="color:#00e676; margin-bottom:10px;">🔥 技能类型</h4>
+                        <div style="color:#aaa; line-height:1.8;">
+                            <p><span style="color:#ff5252;">🎯 必杀技</span>：游戏专属大招，造成大量伤害或特殊效果</p>
+                            <p><span style="color:#ffd700;">⚡ 专属增益</span>：本游戏特有的增强效果</p>
+                            <p><span style="color:#00b0ff;">🛡️ 通用增益</span>（所有游戏可用）：</p>
+                            <div style="margin-left:20px;">
+                                <p>• <b>🎮 手工接管</b>（20能量）：亲自控制角色60秒</p>
+                                <p>• <b>💚 生命恢复</b>（8能量）：恢复角色生命值</p>
+                                <p>• <b>⚔️ 攻击增强</b>（10能量）：伤害+50%，持续10秒</p>
+                                <p>• <b>🛡️ 防御增强</b>（10能量）：减伤30%，持续10秒</p>
+                            </div>
+                            <p style="color:#888; font-size:12px; margin-top:5px;">* 部分增益需要游戏支持才能生效</p>
+                        </div>
+                    </div>
+                    
+                    <!-- 家长功能 -->
+                    <div>
+                        <h4 style="color:#00e676; margin-bottom:10px;">🛡️ 家长功能</h4>
+                        <div style="color:#aaa; line-height:1.8;">
+                            <p>• 点击左上角"<b>🛡️ 家长控制</b>"进入设置页面</p>
+                            <p>• <b>选择题目类型</b>：数学、英语、语文、科学等</p>
+                            <p>• <b>选择开放游戏</b>：控制孩子可以玩的游戏</p>
+                            <p>• 设置保存后立即生效</p>
+                        </div>
+                    </div>
+                    
+                    <!-- 题库管理 -->
+                    <div>
+                        <h4 style="color:#00e676; margin-bottom:10px;">📚 题库管理</h4>
+                        <div style="color:#aaa; line-height:1.8;">
+                            <p>• 点击左上角"<b>📚 题库管理</b>"进入题库页面</p>
+                            <p>• <b>查看题目</b>：按科目、难度筛选浏览</p>
+                            <p>• <b>导入题目</b>：支持 CSV 格式批量导入</p>
+                            <p>• <b>导出题目</b>：导出为 CSV 文件备份</p>
+                            <p>• 用户导入的题目需要管理员审核后才能使用</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <footer>
+        <p>&copy; 2025 KO Games. All Rights Reserved.</p>
+    </footer>
+
+    <script>
+        // Initialize
+        async function loadGamesFromAPI() {
+            try {
+                const res = await fetch('http://localhost:8070/api/games/list');
+                const data = await res.json();
+                const games = data.games || [];
+                
+                const grid = document.getElementById('game-grid');
+                if (!grid) return;
+                
+                // Clear existing content
+                grid.innerHTML = '';
+                
+                // Filter only approved games
+                const approvedGames = games.filter(g => g.status === 'approved');
+                
+                if (approvedGames.length === 0) {
+                    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:#aaa;padding:40px;">暂无游戏</div>';
+                    return;
+                }
+                
+                // Render games
+                approvedGames.forEach(game => {
+                    const tags = game.tags || [];
+                    const tagStr = tags.join(',');
+                    const tagsHtml = tags.map(t => `<span class="tag">${t}</span>`).join('');
+                    
+                    // Get thumbnail path
+                    let thumbnail = game.thumbnail || '';
+                    if (!thumbnail && game.path) {
+                        const pathParts = game.path.split('/');
+                        if (pathParts.length > 1) {
+                            thumbnail = pathParts[0] + '/thumbnail.svg';
+                        }
+                    }
+                    
+                    const card = document.createElement('div');
+                    card.className = 'game-card';
+                    card.setAttribute('data-tags', tagStr);
+                    card.innerHTML = `
+                        ${thumbnail ? `<img src="${thumbnail}" alt="${game.title}" class="card-thumb" onerror="this.style.display='none'">` : '<div class="card-thumb" style="background:#000;display:flex;align-items:center;justify-content:center;color:#666;font-size:48px;">🎮</div>'}
+                        <div class="card-content">
+                            <div class="card-title">${game.title || game.id}</div>
+                            <div class="card-desc">${game.description || '暂无描述'}</div>
+                            <div class="card-tags">
+                                ${tagsHtml || '<span class="tag">游戏</span>'}
+                            </div>
+                            <a href="${game.path}" class="play-btn">立即开始</a>
+                        </div>
+                    `;
+                    grid.appendChild(card);
+                });
+                
+                // Update filter buttons based on available tags
+                updateFilterButtons(approvedGames);
+            } catch(e) {
+                console.error('Failed to load games from API:', e);
+                // Fallback: show static games if API fails
+                const staticGrid = document.getElementById('static-game-grid');
+                const grid = document.getElementById('game-grid');
+                if (staticGrid && grid) {
+                    grid.innerHTML = staticGrid.innerHTML;
+                    staticGrid.style.display = 'none';
+                }
+            }
+        }
+        
+        function updateFilterButtons(games) {
+            // Collect all unique tags
+            const allTags = new Set();
+            games.forEach(game => {
+                (game.tags || []).forEach(tag => allTags.add(tag));
+            });
+            
+            // Update filter bar (keep existing buttons, add missing ones)
+            const filterBar = document.querySelector('.filter-bar');
+            if (filterBar) {
+                const existingTags = Array.from(filterBar.querySelectorAll('.filter-btn')).map(btn => btn.textContent.trim());
+                allTags.forEach(tag => {
+                    if (!existingTags.includes(tag) && tag !== '全部游戏') {
+                        const btn = document.createElement('button');
+                        btn.className = 'filter-btn';
+                        btn.textContent = tag;
+                        btn.onclick = () => filterGames(tag, btn);
+                        filterBar.appendChild(btn);
+                    }
+                });
+            }
+        }
+
+        window.onload = function() {
+            // Force load user to ensure parents settings are available
+            KOCore.loadUser();
+            
+            // Update username display immediately
+            updateUserDisplay();
+            
+            loadSettings();
+            
+            // Load games from API
+            loadGamesFromAPI();
+        };
+        
+        function updateUserDisplay() {
+            const u = KOCore.user;
+            const usernameEl = document.getElementById('ko-username');
+            const createBtnArea = document.getElementById('create-btn-area');
+            
+            if(u && !u.isGuest) {
+                if(usernameEl) usernameEl.innerText = u.name;
+                if(createBtnArea) createBtnArea.style.display = 'block';
+            } else {
+                if(usernameEl) usernameEl.innerText = '游客';
+                if(createBtnArea) createBtnArea.style.display = 'none';
+            }
+        }
+        
+        function toggleAuth() {
+            const u = KOCore.user;
+            if(u && !u.isGuest) {
+                if(confirm('是否退出登录? / Logout?')) {
+                    KOCore.logout();
+                }
+            } else {
+                KOCore.showAuthModal();
+                // After modal is shown, listen for successful login
+                const checkLogin = setInterval(() => {
+                    KOCore.loadUser();
+                    if(!KOCore.user.isGuest) {
+                        updateUserDisplay();
+                        clearInterval(checkLogin);
+                    }
+                }, 500);
+                setTimeout(() => clearInterval(checkLogin), 10000); // Stop after 10s
+            }
+        }
+
+        function loadSettings() {
+            // Load Parent Settings from KOCore (loaded in onload)
+            const parentSettings = KOCore.parentSettings;
+            
+            // Display Active Banks
+            const activeDiv = document.getElementById('active-banks');
+            if(activeDiv) {
+                const labels = KOCore.getActiveTypeLabels();
+                activeDiv.innerText = '📚 当前训练: ' + labels;
+            }
+            
+            // Display Global Progress
+            const progressDiv = document.getElementById('global-progress');
+            if(progressDiv) {
+                const progress = KOCore.getGlobalProgress();
+                if (progress.isValid) {
+                    progressDiv.innerHTML = `📊 进度: 第${progress.level}关 | 答题: ${progress.questionsSolved}/30 | ⚡能量: ${progress.energy}`;
+                    progressDiv.style.display = 'block';
+                } else {
+                    progressDiv.innerHTML = '📊 暂无进度，开始游戏吧！';
+                    progressDiv.style.display = 'block';
+                }
+            }
+
+            let allowedGames = parentSettings.games || [];
+            if(allowedGames.length === 0) allowedGames = ['all'];
+
+            // Filter Game Cards
+            const cards = document.querySelectorAll('.game-card');
+            cards.forEach(card => {
+                const link = card.querySelector('a.play-btn').getAttribute('href');
+                const gameId = link.split('/')[0]; 
+                
+                if(allowedGames.includes('all') || allowedGames.includes(gameId)) {
+                    card.style.display = 'flex';
+                } else {
+                    card.style.display = 'none';
+                }
+            });
+
+            const saved = localStorage.getItem('ko_user_settings');
+            if(saved) {
+                const settings = JSON.parse(saved);
+                const lang = settings.lang || 'zh';
+                document.getElementById('langSelect').value = lang;
+                applyLang(lang);
+            } else {
+                // Default to Chinese
+                applyLang('zh');
+            }
+        }
+
+        function saveSettings() {
+            const settings = {
+                lang: document.getElementById('langSelect').value
+            };
+            localStorage.setItem('ko_user_settings', JSON.stringify(settings));
+        }
+
+        function changeLang() {
+            saveSettings();
+            const lang = document.getElementById('langSelect').value;
+            applyLang(lang);
+        }
+
+        function applyLang(lang) {
+            const texts = {
+                zh: {
+                    title: 'KO游戏中心',
+                    subtitle: '创意无极限 · 玩出新花样',
+                    btn_all: '全部游戏',
+                    play_btn: '立即开始'
+                },
+                en: {
+                    title: 'KO Game Center',
+                    subtitle: 'Unlimited Creativity · Play New Ways',
+                    btn_all: 'All Games',
+                    play_btn: 'Play Now',
+                    guide_title: '📖 User Guide',
+                    guide_h3_play: 'How to Play',
+                    guide_p_play: 'Click "Play Now" on any game. Games use <b>Auto-Battle</b> mode, your character attacks automatically.',
+                    guide_h3_energy: 'Charge Energy',
+                    guide_p_energy: 'Answer quizzes at the bottom to charge energy. Harder questions give more energy!<br><small>Easy(x1) / Mid(x3) / Hard(x6)</small>',
+                    guide_h3_skill: 'Use Skills',
+                    guide_p_skill: 'Use energy to activate <b>Skills</b> or "Manual Mode" to take control!',
+                    guide_h3_create: 'Create Game',
+                    guide_p_create: 'Login and click <b>"✨ Create Game"</b> to let AI build a unique game for you!'
+                }
+            };
+            
+            const t = texts[lang] || texts.zh;
+            document.getElementById('title').innerText = t.title;
+            document.getElementById('subtitle').innerText = t.subtitle;
+            document.getElementById('btn-all').innerText = t.btn_all;
+            document.querySelectorAll('.play-btn').forEach(b => b.innerText = t.play_btn);
+
+            // Guide Translations
+            const guideTitle = document.getElementById('guide-title');
+            if(guideTitle) guideTitle.innerText = t.guide_title || '📖 新手指南 / User Guide';
+            
+            const guideH3s = ['play', 'energy', 'skill', 'create'];
+            guideH3s.forEach(k => {
+                const h3 = document.querySelector(`.guide-h3-${k}`);
+                const p = document.querySelector(`.guide-p-${k}`);
+                if(h3 && t[`guide_h3_${k}`]) h3.innerText = t[`guide_h3_${k}`];
+                if(p && t[`guide_p_${k}`]) p.innerHTML = t[`guide_p_${k}`];
+            });
+        }
+
+        function filterGames(category, btn) {
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            const cards = document.querySelectorAll('.game-card');
+            cards.forEach(card => {
+                const tags = card.dataset.tags || "";
+                if (category === 'all' || tags.includes(category)) {
+                    card.style.display = 'flex';
+                } else {
+                    card.style.display = 'none';
+                }
+            });
+        }
+    </script>
+</body>
+</html>

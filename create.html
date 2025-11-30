@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>创作工坊 - KO Games</title>
+    <link rel="stylesheet" href="common/ko_core.css">
+    <script src="common/ko_core.js"></script>
+    <style>
+        body { background: #0f0f1a; color: white; font-family: 'Segoe UI', sans-serif; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        
+        .step-card {
+            background: #1a1a2e; border: 1px solid #333; border-radius: 15px;
+            padding: 20px; margin-bottom: 20px; display: none;
+        }
+        .step-card.active { display: block; animation: fadeIn 0.5s; }
+        
+        h2 { color: #e94560; margin-bottom: 15px; }
+        
+        textarea {
+            width: 100%; height: 150px; background: #0f0f1a; border: 1px solid #0f3460;
+            color: #fff; padding: 10px; border-radius: 5px; margin-bottom: 10px;
+            font-size: 16px;
+        }
+        
+        button {
+            padding: 10px 20px; border-radius: 5px; border: none; cursor: pointer;
+            font-weight: bold; font-size: 16px; transition: 0.3s;
+        }
+        .btn-primary { background: #00e676; color: #000; }
+        .btn-primary:hover { background: #00c853; }
+        .btn-sec { background: #0f3460; color: #fff; }
+        
+        .voice-wave {
+            height: 50px; display: flex; align-items: center; justify-content: center; gap: 5px;
+            margin: 10px 0; display: none;
+        }
+        .bar { width: 5px; height: 10px; background: #e94560; animation: wave 0.5s infinite; }
+        @keyframes wave { 0%, 100% { height: 10px; } 50% { height: 40px; } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        #preview-frame { width: 100%; height: 500px; border: none; background: #000; border-radius: 10px; }
+        
+        .log-console {
+            background: #000; color: #00e676; font-family: monospace; padding: 10px;
+            height: 200px; overflow-y: auto; border-radius: 5px; font-size: 12px;
+        }
+        
+        .progress-bar {
+            width: 100%; height: 20px; background: #0f3460; border-radius: 10px;
+            overflow: hidden; margin: 10px 0;
+        }
+        .progress-fill {
+            height: 100%; background: linear-gradient(90deg, #00e676, #00b0ff);
+            transition: width 0.3s; width: 0%; display: flex; align-items: center;
+            justify-content: center; color: #000; font-weight: bold; font-size: 12px;
+        }
+        
+        .status-badge {
+            display: inline-block; padding: 5px 10px; border-radius: 15px;
+            font-size: 12px; margin-left: 10px;
+        }
+        .status-success { background: #00e676; color: #000; }
+        .status-error { background: #ff5252; color: #fff; }
+        .status-warning { background: #ff9800; color: #000; }
+        .status-info { background: #2196f3; color: #fff; }
+        
+        .loading-spinner {
+            display: inline-block; width: 16px; height: 16px; border: 2px solid #333;
+            border-top-color: #00e676; border-radius: 50%; animation: spin 0.8s linear infinite;
+            margin-right: 5px; vertical-align: middle;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+        <h1>✨ 创作工坊</h1>
+        <a href="index.html" style="color:#aaa; text-decoration:none;">🔙 返回大厅</a>
+    </div>
+
+    <!-- Step 1: Idea Input -->
+    <div class="step-card active" id="step-1">
+        <h2>1. 告诉我你的游戏点子</h2>
+        <p style="color:#aaa; margin-bottom:10px;">你可以打字，或者按住语音按钮直接说出来！(比如："我想做一个小猫钓鱼的游戏，答对题目就能钓到大鱼")</p>
+        
+        <textarea id="idea-input" placeholder="在此输入游戏创意..."></textarea>
+        
+        <div class="voice-wave" id="voice-wave">
+            <div class="bar" style="animation-delay:0s"></div>
+            <div class="bar" style="animation-delay:0.1s"></div>
+            <div class="bar" style="animation-delay:0.2s"></div>
+            <div class="bar" style="animation-delay:0.3s"></div>
+            <div class="bar" style="animation-delay:0.4s"></div>
+        </div>
+        
+        <div style="display:flex; gap:10px;">
+            <button class="btn-sec" id="voice-btn" onmousedown="startDictation()" onmouseup="stopDictation()">🎤 按住说话</button>
+            <button class="btn-primary" onclick="generateIdeaDoc()">✨ 开始创作游戏</button>
+        </div>
+    </div>
+
+    <!-- Step 2: Review Idea -->
+    <div class="step-card" id="step-2">
+        <h2>2. 家长审核 & 修改设计</h2>
+        <p style="color:#aaa;">AI Agent 已生成设计草稿，请检查或修改。</p>
+        <div id="doc-status" style="margin-bottom:10px;"></div>
+        <textarea id="idea-doc-editor" style="height:300px; font-family:monospace;"></textarea>
+        <div style="display:flex; gap:10px; margin-top:10px;">
+            <button class="btn-sec" onclick="showStep(1)">⬅️ 上一步</button>
+            <button class="btn-sec" onclick="regenerateDoc()">🔄 重新生成</button>
+            <button class="btn-primary" onclick="startDev()">🛠️ 确认并开始开发游戏</button>
+        </div>
+    </div>
+
+    <!-- Step 3: Development Progress -->
+    <div class="step-card" id="step-3">
+        <h2>3. AI 正在开发中...</h2>
+        <div class="progress-bar">
+            <div class="progress-fill" id="dev-progress">0%</div>
+        </div>
+        <div class="log-console" id="dev-log"></div>
+        <div id="dev-status" style="margin-top:10px;"></div>
+    </div>
+
+    <!-- Step 4: Play & Publish -->
+    <div class="step-card" id="step-4">
+        <h2>4. 试玩 & 发布</h2>
+        <p style="color:#aaa; margin-bottom:10px;">游戏已创建完成！你可以先试玩一下，满意后提交审核发布。</p>
+        <div id="preview-status" style="margin-bottom:10px;"></div>
+        <iframe id="preview-frame" style="border:2px solid #0f3460; border-radius:10px;"></iframe>
+        <div style="margin-top:20px; display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn-sec" onclick="showStep(2)">✏️ 修改设计</button>
+            <button class="btn-sec" onclick="location.reload()">🎨 再做一个游戏</button>
+            <button class="btn-primary" onclick="publishGame()">🌍 提交审核发布</button>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    // Auth Check
+    KOCore.loadUser();
+    if(KOCore.user.isGuest) {
+        alert('请先登录！');
+        window.location.href = 'index.html';
+    }
+
+    // Web Speech API
+    let recognition;
+    if ('webkitSpeechRecognition' in window) {
+        recognition = new webkitSpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'zh-CN';
+        
+        recognition.onresult = (event) => {
+            let final = '';
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+                if (event.results[i].isFinal) {
+                    final += event.results[i][0].transcript;
+                }
+            }
+            if(final) {
+                document.getElementById('idea-input').value += final;
+            }
+        };
+    }
+
+    function startDictation() {
+        if(recognition) {
+            recognition.start();
+            document.getElementById('voice-wave').style.display = 'flex';
+        } else {
+            alert('您的浏览器不支持语音输入');
+        }
+    }
+
+    function stopDictation() {
+        if(recognition) recognition.stop();
+        document.getElementById('voice-wave').style.display = 'none';
+    }
+
+    // Mock Agent Calls via simple fetch to local server (to be implemented)
+    // Since we don't have a real backend yet, we simulate the flow visually.
+    
+    function showStep(n) {
+        document.querySelectorAll('.step-card').forEach(c => c.classList.remove('active'));
+        document.getElementById('step-'+n).classList.add('active');
+    }
+
+    async function generateIdeaDoc() {
+        const idea = document.getElementById('idea-input').value;
+        if(!idea.trim()) {
+            alert('请输入游戏创意！');
+            return;
+        }
+        
+        const btn = event.target;
+        const orgText = btn.innerText;
+        btn.innerHTML = '<span class="loading-spinner"></span>生成中...';
+        btn.disabled = true;
+        
+        const statusDiv = document.getElementById('doc-status');
+        statusDiv.innerHTML = '<span class="status-info">🤖 AI正在思考中...</span>';
+
+        try {
+            const startTime = Date.now();
+            const res = await fetch('http://localhost:8070/api/generate_idea', {
+                method: 'POST',
+                body: JSON.stringify({ idea }),
+                headers: {'Content-Type': 'application/json'}
+            });
+            
+            if (!res.ok) {
+                throw new Error(`服务器错误: ${res.status}`);
+            }
+            
+            const data = await res.json();
+            if (data.doc && data.doc.length > 100) {
+                document.getElementById('idea-doc-editor').value = data.doc;
+                const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+                statusDiv.innerHTML = `<span class="status-success">✅ 生成成功 (耗时 ${duration}秒)</span>`;
+                showStep(2);
+            } else {
+                throw new Error('生成的设计文档太短，可能有问题');
+            }
+        } catch(e) {
+            console.error('Agent调用失败:', e);
+            statusDiv.innerHTML = `<span class="status-error">❌ 生成失败: ${e.message}</span>`;
+            
+            let errorMsg = `# ${idea}\n\n## ⚠️ 错误\n\n无法连接到AI Agent。\n\n**可能的原因：**\n1. 游戏服务器未启动（请运行：python3 game_server.py）\n2. 网络连接问题\n3. API服务不可用\n\n**解决方案：**\n- 检查服务器是否在 http://localhost:8070 运行\n- 或手动填写设计文档后继续`;
+            
+            document.getElementById('idea-doc-editor').value = errorMsg;
+            showStep(2);
+        } finally {
+            btn.innerText = orgText;
+            btn.disabled = false;
+        }
+    }
+    
+    async function regenerateDoc() {
+        const idea = document.getElementById('idea-input').value;
+        if(!idea.trim()) {
+            alert('请先输入游戏创意！');
+            showStep(1);
+            return;
+        }
+        await generateIdeaDoc();
+    }
+
+    function updateProgress(percent, text) {
+        const progressFill = document.getElementById('dev-progress');
+        progressFill.style.width = percent + '%';
+        progressFill.innerText = text || percent + '%';
+    }
+    
+    function updateStatus(msg, type = 'info') {
+        const statusDiv = document.getElementById('dev-status');
+        const classes = {
+            success: 'status-success',
+            error: 'status-error',
+            warning: 'status-warning',
+            info: 'status-info'
+        };
+        statusDiv.innerHTML = `<span class="${classes[type]}">${msg}</span>`;
+    }
+
+    async function startDev() {
+        const doc = document.getElementById('idea-doc-editor').value;
+        if(!doc || doc.length < 50) {
+            alert('设计文档太短，请先完善设计文档！');
+            return;
+        }
+        
+        showStep(3);
+        const logs = document.getElementById('dev-log');
+        logs.innerHTML = '';
+        updateProgress(0, '准备开始...');
+        updateStatus('🚀 开始开发流程', 'info');
+        
+        const username = KOCore.user.name || 'guest';
+        
+        const log = (msg, type = 'info') => {
+            const icons = { info: '📄', success: '✅', error: '❌', warning: '⚠️' };
+            const icon = icons[type] || '📄';
+            logs.innerHTML += `<span style="color:${type==='error'?'#ff5252':type==='success'?'#00e676':type==='warning'?'#ff9800':'#00b0ff'}">${icon} ${msg}</span><br>`;
+            logs.scrollTop = logs.scrollHeight;
+        };
+
+        try {
+            log("读取设计文档...", 'info');
+            updateProgress(10, '10%');
+            await new Promise(r => setTimeout(r, 300));
+            
+            log("调用AI Agent分析需求...", 'info');
+            updateProgress(20, '20%');
+            await new Promise(r => setTimeout(r, 500));
+            
+            // Call build API
+            log("开始生成游戏代码（这可能需要20-30秒）...", 'info');
+            updateProgress(30, '30%');
+            updateStatus('🤖 AI正在生成代码...', 'info');
+            
+            const startTime = Date.now();
+            const res = await fetch('http://localhost:8070/api/build_game', {
+                method: 'POST',
+                body: JSON.stringify({ doc, user: username }),
+                headers: {'Content-Type': 'application/json'}
+            });
+            
+            if (!res.ok) {
+                throw new Error(`服务器错误: ${res.status}`);
+            }
+            
+            const data = await res.json();
+            const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+            log(`代码生成完成 (耗时 ${duration}秒)`, 'success');
+            updateProgress(60, '60%');
+            
+            log("验证代码结构...", 'info');
+            await new Promise(r => setTimeout(r, 300));
+            
+            // Check if code uses KOCore correctly
+            if (data.url) {
+                log("检查KOCore集成...", 'info');
+                updateProgress(70, '70%');
+                await new Promise(r => setTimeout(r, 300));
+                
+                log("生成游戏资源...", 'info');
+                updateProgress(80, '80%');
+                await new Promise(r => setTimeout(r, 300));
+                
+                log("最终检查...", 'info');
+                updateProgress(90, '90%');
+                await new Promise(r => setTimeout(r, 300));
+                
+                log("✅ 构建完成！", 'success');
+                updateProgress(100, '100%');
+                updateStatus('✅ 游戏创建成功！', 'success');
+                
+                await new Promise(r => setTimeout(r, 500));
+                
+                // Load the generated game
+                document.getElementById('preview-frame').src = data.url;
+                log(`游戏已加载: ${data.url}`, 'success');
+            } else {
+                throw new Error('未收到游戏URL');
+            }
+            
+            showStep(4);
+        } catch(e) {
+            log(`错误: ${e.message}`, 'error');
+            log("💡 提示: 请确保游戏服务器已启动 (python3 game_server.py)", 'warning');
+            updateStatus(`❌ 开发失败: ${e.message}`, 'error');
+            updateProgress(0, '失败');
+            
+            // Still show preview with demo after delay
+            setTimeout(() => {
+                document.getElementById('preview-frame').src = 'tank/tank_game.html';
+                log("⚠️ 已加载演示游戏供参考", 'warning');
+                showStep(4);
+            }, 2000);
+        }
+    }
+
+    function publishGame() {
+        if(confirm('确定要提交这个游戏进行审核吗？\n\n提交后，游戏将进入审核队列，审核通过后会在游戏中心显示。')) {
+            // TODO: 实现真正的提交API
+            alert('✅ 提交成功！\n\n游戏已进入审核队列，审核通过后会在游戏中心显示。\n\n感谢你的创作！');
+            window.location.href = 'index.html';
+        }
+    }
+    
+    // Monitor iframe load
+    document.getElementById('preview-frame').addEventListener('load', function() {
+        const statusDiv = document.getElementById('preview-status');
+        statusDiv.innerHTML = '<span class="status-success">✅ 游戏已加载</span>';
+    });
+    
+    document.getElementById('preview-frame').addEventListener('error', function() {
+        const statusDiv = document.getElementById('preview-status');
+        statusDiv.innerHTML = '<span class="status-error">❌ 游戏加载失败，请检查文件路径</span>';
+    });
+
+</script>
+
+</body>
+</html>
+

@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理员控制台 - KO Games</title>
+    <style>
+        :root {
+            --bg: #0f0f1a;
+            --panel: #1a1a2e;
+            --accent: #0f3460;
+            --primary: #e94560;
+            --success: #00e676;
+            --warning: #ffd700;
+            --danger: #ff5252;
+            --text: #fff;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg); color: var(--text);
+            font-family: 'Segoe UI', sans-serif; padding: 20px;
+        }
+        .login-screen {
+            max-width: 400px; margin: 100px auto;
+            background: var(--panel); padding: 40px;
+            border-radius: 15px; border: 2px solid var(--accent);
+        }
+        .login-screen h1 { color: var(--primary); margin-bottom: 20px; text-align: center; }
+        .login-screen input {
+            width: 100%; padding: 12px; margin: 10px 0;
+            background: #000; border: 1px solid var(--accent);
+            color: var(--text); border-radius: 5px; font-size: 16px;
+        }
+        .login-screen button {
+            width: 100%; padding: 12px; margin-top: 10px;
+            background: var(--primary); color: white;
+            border: none; border-radius: 5px; font-size: 16px;
+            font-weight: bold; cursor: pointer;
+        }
+        .login-screen button:hover { background: #d32f2f; }
+        
+        .admin-panel { display: none; }
+        .admin-panel.active { display: block; }
+        
+        header {
+            background: var(--panel); padding: 20px;
+            border-radius: 10px; margin-bottom: 20px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .tabs {
+            display: flex; gap: 10px; margin-bottom: 20px;
+            border-bottom: 2px solid var(--accent);
+        }
+        .tab {
+            padding: 15px 30px; cursor: pointer;
+            background: transparent; color: var(--text);
+            border: none; border-bottom: 3px solid transparent;
+            font-size: 16px; font-weight: bold;
+        }
+        .tab.active {
+            color: var(--primary);
+            border-bottom-color: var(--primary);
+        }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        .section {
+            background: var(--panel); padding: 20px;
+            border-radius: 10px; margin-bottom: 20px;
+        }
+        .section h2 {
+            color: var(--primary); margin-bottom: 15px;
+            border-bottom: 1px solid var(--accent); padding-bottom: 10px;
+        }
+        
+        table {
+            width: 100%; border-collapse: collapse;
+            background: rgba(0,0,0,0.3); margin-top: 10px;
+        }
+        th, td {
+            padding: 12px; text-align: left;
+            border-bottom: 1px solid var(--accent);
+        }
+        th { color: var(--primary); font-weight: bold; }
+        tr:hover { background: rgba(255,255,255,0.05); }
+        
+        .btn {
+            padding: 8px 15px; border-radius: 5px;
+            border: none; cursor: pointer; font-weight: bold;
+            margin: 2px;
+        }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-success { background: var(--success); color: #000; }
+        .btn-warning { background: var(--warning); color: #000; }
+        .btn-primary { background: var(--primary); color: white; }
+        
+        .status-badge {
+            display: inline-block; padding: 4px 10px;
+            border-radius: 12px; font-size: 12px; font-weight: bold;
+        }
+        .status-pending { background: var(--warning); color: #000; }
+        .status-approved { background: var(--success); color: #000; }
+        .status-rejected { background: var(--danger); color: white; }
+        
+        .stats-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px; margin-bottom: 20px;
+        }
+        .stat-card {
+            background: var(--accent); padding: 20px;
+            border-radius: 10px; text-align: center;
+        }
+        .stat-card .number {
+            font-size: 36px; font-weight: bold; color: var(--primary);
+        }
+        .stat-card .label {
+            color: #aaa; font-size: 14px; margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Login Screen -->
+<div id="loginScreen" class="login-screen">
+    <h1>🔐 管理员登录</h1>
+    <input type="text" id="adminUser" placeholder="用户名" autocomplete="off">
+    <input type="password" id="adminPass" placeholder="密码" autocomplete="off">
+    <button onclick="adminLogin()">登录</button>
+    <div id="loginError" style="color: var(--danger); margin-top: 10px; display: none;"></div>
+</div>
+
+<!-- Admin Panel -->
+<div id="adminPanel" class="admin-panel">
+    <header>
+        <h1>⚙️ 管理员控制台</h1>
+        <div>
+            <span id="adminInfo" style="margin-right: 20px;"></span>
+            <button class="btn btn-primary" onclick="logout()">退出登录</button>
+            <a href="index.html" class="btn btn-primary" style="text-decoration:none;display:inline-block;">返回游戏中心</a>
+        </div>
+    </header>
+
+    <!-- Stats -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="number" id="statQuestions">0</div>
+            <div class="label">题库题目总数</div>
+        </div>
+        <div class="stat-card">
+            <div class="number" id="statGames">0</div>
+            <div class="label">已发布游戏</div>
+        </div>
+        <div class="stat-card">
+            <div class="number" id="statPending">0</div>
+            <div class="label">待审核游戏</div>
+        </div>
+        <div class="stat-card">
+            <div class="number" id="statUsers">0</div>
+            <div class="label">注册用户数</div>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+        <button class="tab active" onclick="switchTab('questions')">📚 题库管理</button>
+        <button class="tab" onclick="switchTab('games')">🎮 游戏管理</button>
+        <button class="tab" onclick="switchTab('config')">⚙️ 全局配置</button>
+    </div>
+
+    <!-- Questions Tab -->
+    <div id="tab-questions" class="tab-content active">
+        <div class="section">
+            <h2>题库统计与管理</h2>
+            <div style="display:flex; gap:10px; margin-bottom:15px;">
+                <button class="btn btn-primary" onclick="loadQuestionStats()">刷新统计</button>
+                <button class="btn btn-danger" onclick="clearAllQuestions()">清空所有题目</button>
+                <a href="questions.html" class="btn btn-success" style="text-decoration:none;">详细管理</a>
+            </div>
+            <div id="questionStats"></div>
+        </div>
+        
+        <div class="section">
+            <h2>待审核题目</h2>
+            <div style="margin-bottom:15px;">
+                <button class="btn btn-primary" onclick="loadPendingQuestions()">刷新列表</button>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>科目</th>
+                        <th>难度</th>
+                        <th>题目</th>
+                        <th>作者</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="pendingQuestionsBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Games Tab -->
+    <div id="tab-games" class="tab-content">
+        <div class="section">
+            <h2>游戏列表</h2>
+            <div style="margin-bottom:15px;">
+                <button class="btn btn-primary" onclick="loadGames()">刷新列表</button>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>标题</th>
+                        <th>作者</th>
+                        <th>状态</th>
+                        <th>日期</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="gamesTableBody"></tbody>
+            </table>
+        </div>
+        
+        <div class="section">
+            <h2>待审核游戏</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>标题</th>
+                        <th>作者</th>
+                        <th>提交时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="pendingTableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Config Tab -->
+    <div id="tab-config" class="tab-content">
+        <div class="section">
+            <h2>全局配置</h2>
+            <div style="margin-bottom:15px;">
+                <label style="display:block; margin-bottom:10px;">
+                    <strong>系统维护模式:</strong>
+                    <input type="checkbox" id="maintenanceMode" onchange="saveConfig()">
+                    <span style="margin-left:10px;">启用后，普通用户无法访问游戏</span>
+                </label>
+                <label style="display:block; margin-bottom:10px;">
+                    <strong>允许用户创作:</strong>
+                    <input type="checkbox" id="allowUserCreation" checked onchange="saveConfig()">
+                    <span style="margin-left:10px;">允许用户通过创意中心创建游戏</span>
+                </label>
+                <label style="display:block; margin-bottom:10px;">
+                    <strong>自动审核:</strong>
+                    <input type="checkbox" id="autoApprove" onchange="saveConfig()">
+                    <span style="margin-left:10px;">用户创建的游戏自动通过审核</span>
+                </label>
+            </div>
+            
+            <div class="section" style="margin-top:30px;">
+                <h2>🤖 Agent (LLM) 配置</h2>
+                <p style="color:#aaa; margin-bottom:15px;">配置用于游戏生成的AI Agent参数</p>
+                <div style="display:grid; grid-template-columns: 1fr 2fr; gap:15px; align-items:center;">
+                    <label><strong>API Key:</strong></label>
+                    <input type="text" id="agentApiKey" placeholder="sk-..." style="width:100%; padding:8px; background:#000; border:1px solid var(--accent); color:var(--text); border-radius:5px;">
+                    
+                    <label><strong>Base URL:</strong></label>
+                    <input type="text" id="agentBaseUrl" placeholder="http://192.168.1.14:3001/v1" style="width:100%; padding:8px; background:#000; border:1px solid var(--accent); color:var(--text); border-radius:5px;">
+                    
+                    <label><strong>Model:</strong></label>
+                    <input type="text" id="agentModel" placeholder="codingLLM" style="width:100%; padding:8px; background:#000; border:1px solid var(--accent); color:var(--text); border-radius:5px;">
+                    
+                    <label><strong>Temperature:</strong></label>
+                    <input type="number" id="agentTemperature" min="0" max="2" step="0.1" value="0.7" style="width:100%; padding:8px; background:#000; border:1px solid var(--accent); color:var(--text); border-radius:5px;">
+                    
+                    <label><strong>Max Tokens:</strong></label>
+                    <input type="number" id="agentMaxTokens" min="100" max="8000" step="100" value="2000" style="width:100%; padding:8px; background:#000; border:1px solid var(--accent); color:var(--text); border-radius:5px;">
+                </div>
+                <div style="margin-top:15px;">
+                    <button class="btn btn-primary" onclick="testAgent()">测试连接</button>
+                    <span id="agentTestResult" style="margin-left:15px;"></span>
+                </div>
+            </div>
+            
+            <div style="margin-top:20px;">
+                <button class="btn btn-success" onclick="saveConfig()">保存配置</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const ADMIN_USER = 'admin';
+const ADMIN_PASS = 'adm123';
+const API_BASE = 'http://localhost:8070/api';
+
+let isLoggedIn = false;
+
+function checkAuth() {
+    const auth = sessionStorage.getItem('ko_admin_auth');
+    if (auth === 'true') {
+        isLoggedIn = true;
+        showAdminPanel();
+    } else {
+        showLoginScreen();
+    }
+}
+
+function adminLogin() {
+    const user = document.getElementById('adminUser').value;
+    const pass = document.getElementById('adminPass').value;
+    const errorDiv = document.getElementById('loginError');
+    
+    if (user === ADMIN_USER && pass === ADMIN_PASS) {
+        sessionStorage.setItem('ko_admin_auth', 'true');
+        isLoggedIn = true;
+        showAdminPanel();
+        errorDiv.style.display = 'none';
+    } else {
+        errorDiv.innerText = '用户名或密码错误';
+        errorDiv.style.display = 'block';
+    }
+}
+
+function logout() {
+    sessionStorage.removeItem('ko_admin_auth');
+    isLoggedIn = false;
+    showLoginScreen();
+}
+
+function showLoginScreen() {
+    document.getElementById('loginScreen').style.display = 'block';
+    document.getElementById('adminPanel').classList.remove('active');
+}
+
+function showAdminPanel() {
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('adminPanel').classList.add('active');
+    document.getElementById('adminInfo').innerText = `管理员: ${ADMIN_USER}`;
+    loadStats();
+    loadGames();
+    loadConfig();
+    loadQuestionStats();
+    loadPendingQuestions();
+}
+
+function switchTab(tabName) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    
+    event.target.classList.add('active');
+    document.getElementById(`tab-${tabName}`).classList.add('active');
+    
+    if (tabName === 'questions') {
+        loadQuestionStats();
+    } else if (tabName === 'games') {
+        loadGames();
+    } else if (tabName === 'config') {
+        loadConfig();
+    }
+}
+
+async function loadStats() {
+    try {
+        // Load questions count (all questions for admin)
+        const qRes = await fetch(`${API_BASE}/questions?all=true`);
+        const qData = await qRes.json();
+        document.getElementById('statQuestions').innerText = qData.count || 0;
+        
+        // Load games count (from scan)
+        const games = await scanGames();
+        const published = games.filter(g => !g.path.includes('user_projects') || g.status === 'approved');
+        const pending = games.filter(g => g.path.includes('user_projects') && g.status === 'pending');
+        
+        document.getElementById('statGames').innerText = published.length;
+        document.getElementById('statPending').innerText = pending.length;
+        
+        // Load users count (from localStorage keys)
+        const userCount = countUsers();
+        document.getElementById('statUsers').innerText = userCount;
+    } catch(e) {
+        console.error('Load stats error:', e);
+    }
+}
+
+async function loadQuestionStats() {
+    try {
+        const res = await fetch(`${API_BASE}/questions?all=true`);
+        const data = await res.json();
+        const questions = data.questions || [];
+        
+        if (questions.length === 0) {
+            document.getElementById('questionStats').innerHTML = '<p style="color:#aaa;">暂无题目数据</p>';
+            return;
+        }
+        
+        // Group by subject
+        const bySubject = {};
+        const byDiff = {low: 0, mid: 0, high: 0};
+        const byStatus = {approved: 0, pending: 0, rejected: 0};
+        
+        questions.forEach(q => {
+            // Extract subject (e.g., 'math' from 'math.calc')
+            const sub = (q.sub && q.sub.split('.')[0]) || 'other';
+            bySubject[sub] = (bySubject[sub] || 0) + 1;
+            
+            // Count by difficulty
+            if (q.diff) {
+                byDiff[q.diff] = (byDiff[q.diff] || 0) + 1;
+            }
+            
+            // Count by status
+            const status = q.status || 'approved';
+            byStatus[status] = (byStatus[status] || 0) + 1;
+        });
+        
+        let html = '<h3>科目分布</h3><table><thead><tr><th>科目</th><th>数量</th></tr></thead><tbody>';
+        const subjectEntries = Object.entries(bySubject).sort((a, b) => b[1] - a[1]);
+        if (subjectEntries.length === 0) {
+            html += '<tr><td colspan="2" style="text-align:center;color:#aaa;">暂无数据</td></tr>';
+        } else {
+            subjectEntries.forEach(([sub, count]) => {
+                html += `<tr><td>${sub}</td><td>${count}</td></tr>`;
+            });
+        }
+        html += '</tbody></table>';
+        
+        html += '<h3 style="margin-top:20px;">难度分布</h3><table><thead><tr><th>难度</th><th>数量</th></tr></thead><tbody>';
+        Object.entries(byDiff).forEach(([diff, count]) => {
+            html += `<tr><td>${diff}</td><td>${count}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        
+        html += '<h3 style="margin-top:20px;">审核状态</h3><table><thead><tr><th>状态</th><th>数量</th></tr></thead><tbody>';
+        html += `<tr><td>已审核</td><td>${byStatus.approved}</td></tr>`;
+        html += `<tr><td>待审核</td><td>${byStatus.pending}</td></tr>`;
+        html += `<tr><td>已拒绝</td><td>${byStatus.rejected}</td></tr>`;
+        html += '</tbody></table>';
+        
+        html += `<p style="margin-top:20px;color:#aaa;">总计: ${questions.length} 道题目</p>`;
+        
+        document.getElementById('questionStats').innerHTML = html;
+    } catch(e) {
+        console.error('Load question stats error:', e);
+        document.getElementById('questionStats').innerHTML = '<p style="color:var(--danger)">加载失败: ' + e.message + '</p>';
+    }
+}
+
+async function loadPendingQuestions() {
+    try {
+        const res = await fetch(`${API_BASE}/questions?all=true&pending=true`);
+        const data = await res.json();
+        const questions = data.questions || [];
+        
+        const tbody = document.getElementById('pendingQuestionsBody');
+        tbody.innerHTML = '';
+        
+        if (questions.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#aaa;">暂无待审核题目</td></tr>';
+        } else {
+            questions.forEach(q => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${q.id}</td>
+                    <td><span class="tag">${q.sub}</span></td>
+                    <td><span class="tag" style="color:${getDiffColor(q.diff)}">${q.diff}</span></td>
+                    <td>${q.q}</td>
+                    <td>${q.author || 'N/A'}</td>
+                    <td>
+                        <button class="btn btn-success" onclick="approveQuestion('${q.id}')">通过</button>
+                        <button class="btn btn-danger" onclick="rejectQuestion('${q.id}')">拒绝</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) {
+        console.error('Load pending questions error:', e);
+    }
+}
+
+function getDiffColor(d) {
+    if(d==='low') return '#00e676';
+    if(d==='mid') return '#ffd700';
+    if(d==='high') return '#ff5252';
+    return '#fff';
+}
+
+async function approveQuestion(id) {
+    try {
+        const res = await fetch(`${API_BASE}/questions/approve/${id}`, {method: 'POST'});
+        const data = await res.json();
+        if (data.success) {
+            alert('题目已通过审核');
+            loadPendingQuestions();
+            loadQuestionStats();
+            loadStats();
+        } else {
+            alert('操作失败');
+        }
+    } catch(e) {
+        alert('操作失败: ' + e.message);
+    }
+}
+
+async function rejectQuestion(id) {
+    if (!confirm('确定要拒绝这道题目吗？')) return;
+    try {
+        const res = await fetch(`${API_BASE}/questions/reject/${id}`, {method: 'POST'});
+        const data = await res.json();
+        if (data.success) {
+            alert('题目已拒绝');
+            loadPendingQuestions();
+            loadQuestionStats();
+        } else {
+            alert('操作失败');
+        }
+    } catch(e) {
+        alert('操作失败: ' + e.message);
+    }
+}
+
+async function loadGames() {
+    try {
+        const games = await scanGames();
+        const published = games.filter(g => !g.path.includes('user_projects') || g.status === 'approved');
+        const pending = games.filter(g => g.path.includes('user_projects') && g.status !== 'approved');
+        
+        // Render published games
+        const tbody = document.getElementById('gamesTableBody');
+        tbody.innerHTML = '';
+        published.forEach(g => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${g.id}</td>
+                <td>${g.title}</td>
+                <td>${g.author || '系统'}</td>
+                <td><span class="status-badge status-approved">已发布</span></td>
+                <td>${g.date || 'N/A'}</td>
+                <td>
+                    <button class="btn btn-danger" onclick="deleteGame('${g.id}', '${g.path}')">删除</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+        
+        // Render pending games
+        const pendingTbody = document.getElementById('pendingTableBody');
+        pendingTbody.innerHTML = '';
+        if (pending.length === 0) {
+            pendingTbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#aaa;">暂无待审核游戏</td></tr>';
+        } else {
+            pending.forEach(g => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${g.id}</td>
+                    <td>${g.title}</td>
+                    <td>${g.author || 'N/A'}</td>
+                    <td>${g.date || 'N/A'}</td>
+                    <td>
+                        <button class="btn btn-success" onclick="approveGame('${g.id}', '${g.path}')">通过</button>
+                        <button class="btn btn-danger" onclick="rejectGame('${g.id}', '${g.path}')">拒绝</button>
+                        <button class="btn btn-primary" onclick="previewGame('${g.path}')">预览</button>
+                    </td>
+                `;
+                pendingTbody.appendChild(tr);
+            });
+        }
+    } catch(e) {
+        console.error('Load games error:', e);
+    }
+}
+
+async function scanGames() {
+    try {
+        const res = await fetch(`${API_BASE}/games/list`);
+        if (res.ok) {
+            const data = await res.json();
+            return data.games || [];
+        }
+        return [];
+    } catch(e) {
+        console.error('Scan games error:', e);
+        return [];
+    }
+}
+
+function countUsers() {
+    // Count users from localStorage (simple implementation)
+    let count = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('ko_user_') && key !== 'ko_user') {
+            count++;
+        }
+    }
+    return count;
+}
+
+async function clearAllQuestions() {
+    if (!confirm('确定要清空所有题目吗？此操作不可恢复！')) return;
+    
+    try {
+        const res = await fetch(`${API_BASE}/questions?id=all`, {method: 'DELETE'});
+        const data = await res.json();
+        if (data.success) {
+            alert('已清空所有题目');
+            loadQuestionStats();
+            loadStats();
+        } else {
+            alert('清空失败');
+        }
+    } catch(e) {
+        alert('清空失败: ' + e.message);
+    }
+}
+
+async function deleteGame(gameId, gamePath) {
+    if (!confirm(`确定要删除游戏 "${gameId}" 吗？`)) return;
+    
+    try {
+        const res = await fetch(`${API_BASE}/games/${gameId}`, {method: 'DELETE'});
+        const data = await res.json();
+        if (data.success) {
+            alert('游戏已删除');
+            loadGames();
+            loadStats();
+        } else {
+            alert('删除失败');
+        }
+    } catch(e) {
+        alert('删除失败: ' + e.message);
+    }
+}
+
+async function approveGame(gameId, gamePath) {
+    try {
+        const res = await fetch(`${API_BASE}/games/${gameId}/approve`, {method: 'POST'});
+        const data = await res.json();
+        if (data.success) {
+            alert('游戏已通过审核');
+            loadGames();
+            loadStats();
+        } else {
+            alert('操作失败');
+        }
+    } catch(e) {
+        alert('操作失败: ' + e.message);
+    }
+}
+
+async function rejectGame(gameId, gamePath) {
+    if (!confirm('确定要拒绝这个游戏吗？')) return;
+    
+    try {
+        const res = await fetch(`${API_BASE}/games/${gameId}/reject`, {method: 'POST'});
+        const data = await res.json();
+        if (data.success) {
+            alert('游戏已拒绝');
+            loadGames();
+        } else {
+            alert('操作失败');
+        }
+    } catch(e) {
+        alert('操作失败: ' + e.message);
+    }
+}
+
+function previewGame(path) {
+    window.open(path, '_blank');
+}
+
+async function loadConfig() {
+    try {
+        const res = await fetch(`${API_BASE}/config`);
+        const data = await res.json();
+        document.getElementById('maintenanceMode').checked = data.maintenanceMode || false;
+        document.getElementById('allowUserCreation').checked = data.allowUserCreation !== false;
+        document.getElementById('autoApprove').checked = data.autoApprove || false;
+        
+        // Load Agent config
+        const agentConfig = data.agent || {};
+        document.getElementById('agentApiKey').value = agentConfig.apiKey || '';
+        document.getElementById('agentBaseUrl').value = agentConfig.baseUrl || 'http://192.168.1.14:3001/v1';
+        document.getElementById('agentModel').value = agentConfig.model || 'codingLLM';
+        document.getElementById('agentTemperature').value = agentConfig.temperature || 0.7;
+        document.getElementById('agentMaxTokens').value = agentConfig.maxTokens || 2000;
+    } catch(e) {
+        console.error('Load config error:', e);
+    }
+}
+
+async function saveConfig() {
+    const config = {
+        maintenanceMode: document.getElementById('maintenanceMode').checked,
+        allowUserCreation: document.getElementById('allowUserCreation').checked,
+        autoApprove: document.getElementById('autoApprove').checked,
+        agent: {
+            apiKey: document.getElementById('agentApiKey').value.trim(),
+            baseUrl: document.getElementById('agentBaseUrl').value.trim(),
+            model: document.getElementById('agentModel').value.trim(),
+            temperature: parseFloat(document.getElementById('agentTemperature').value) || 0.7,
+            maxTokens: parseInt(document.getElementById('agentMaxTokens').value) || 2000
+        }
+    };
+    
+    try {
+        const res = await fetch(`${API_BASE}/config`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(config)
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('配置已保存');
+        } else {
+            alert('保存失败');
+        }
+    } catch(e) {
+        alert('保存失败: ' + e.message);
+    }
+}
+
+async function testAgent() {
+    const resultDiv = document.getElementById('agentTestResult');
+    resultDiv.innerHTML = '<span style="color:var(--warning)">测试中...</span>';
+    
+    try {
+        const res = await fetch(`${API_BASE}/test_agent`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                apiKey: document.getElementById('agentApiKey').value.trim(),
+                baseUrl: document.getElementById('agentBaseUrl').value.trim(),
+                model: document.getElementById('agentModel').value.trim()
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            resultDiv.innerHTML = '<span style="color:var(--success)">✓ 连接成功</span>';
+        } else {
+            resultDiv.innerHTML = '<span style="color:var(--danger)">✗ 连接失败: ' + (data.error || 'Unknown error') + '</span>';
+        }
+    } catch(e) {
+        resultDiv.innerHTML = '<span style="color:var(--danger)">✗ 测试失败: ' + e.message + '</span>';
+    }
+}
+
+// Initialize
+checkAuth();
+</script>
+</body>
+</html>
+

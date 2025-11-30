@@ -1,0 +1,9 @@
+{
+    "id": "star_guardian",
+    "title": "星际守护者",
+    "description": "移动鼠标控制飞船，自动射击，在漫天星河中守护家园。",
+    "tags": ["飞行", "射击", "反应"],
+    "author": "KO Team",
+    "entry": "star_guardian_game.html",
+    "date": "2023-11-15"
+}

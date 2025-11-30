@@ -1,0 +1,9 @@
+{
+    "id": "deep_blue",
+    "title": "深蓝海战",
+    "description": "驾驶战机潜入深海，对抗敌方舰队，击败巨型BOSS寻找宝藏。",
+    "tags": ["射击", "冒险", "BOSS战"],
+    "author": "KO Team",
+    "entry": "deep_blue_game.html",
+    "date": "2023-11-20"
+}

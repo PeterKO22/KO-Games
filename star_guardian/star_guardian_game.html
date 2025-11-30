@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>星际守护者</title>
+    <script src="../common/ko_core.js"></script>
+</head>
+<body>
+<!-- Game content managed by KOCore -->
+<script>
+    let canvas, ctx;
+    let gameRunning = false;
+    let frameCount = 0;
+
+    let player;
+    let projectiles = [];
+    let enemies = [];
+    let particles = [];
+    let stars = [];
+    
+    // Manual control
+    let mouse = { x: 0, y: 0 };
+
+    const ICON_SHIELD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="#00e676" stroke="none"/></svg>`;
+    const ICON_SCATTER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 22h20L12 2zm0 4l6 13H6l6-13z" fill="#00b0ff" stroke="none"/></svg>`;
+
+    // 音效系统
+    const playSound = (type) => {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            if (type === 'ultimate') {
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(200, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.4);
+                gainNode.gain.setValueAtTime(0.4, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+                oscillator.start(); oscillator.stop(audioCtx.currentTime + 0.5);
+            } else if (type === 'buff') {
+                oscillator.frequency.setValueAtTime(500, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.15);
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+                oscillator.start(); oscillator.stop(audioCtx.currentTime + 0.2);
+            }
+        } catch(e) {}
+    };
+
+    // 必杀技特效
+    let screenFlash = 0;
+    let screenShake = 0;
+    const triggerUltimateEffect = () => {
+        screenFlash = 25;
+        screenShake = 20;
+        playSound('ultimate');
+    };
+
+    KOCore.init({
+        boosts: [
+            // 必杀技：高能量消耗，强力效果
+            { id: 'scatter_shot', name: '星爆光波', cost: 16, icon: ICON_SCATTER, type: 'ultimate', desc: '全屏散射攻击' },
+            // 专属增益：中等能量消耗，增强效果
+            { id: 'shield_recharge', name: '护盾充能', cost: 5, icon: ICON_SHIELD, type: 'exclusive', desc: '恢复护盾' }
+        ],
+        onInit: (container) => {
+            canvas = document.createElement('canvas');
+            container.appendChild(canvas);
+            ctx = canvas.getContext('2d');
+            
+            const resize = () => {
+                canvas.width = container.clientWidth;
+                canvas.height = container.clientHeight;
+                mouse.x = canvas.width / 2;
+                mouse.y = canvas.height - 100;
+            };
+            window.addEventListener('resize', resize);
+            resize();
+
+            canvas.addEventListener('mousemove', (e) => {
+                if (KOCore.isManualMode && gameRunning) {
+                    const rect = canvas.getBoundingClientRect();
+                    mouse.x = e.clientX - rect.left;
+                    mouse.y = e.clientY - rect.top;
+                }
+            });
+
+            initGame(1);
+            animate();
+        },
+        onStart: () => { gameRunning = true; frameCount = 0; },
+        onPause: () => { gameRunning = false; },
+        onResume: () => { gameRunning = true; animate(); },
+        
+        // === 手工接管 ===
+        onManualStart: () => { 
+            player.manualMode = true;
+            particles.push(new Particle(player.x, player.y, 60, '#fff', {x:0, y:0}));
+            playSound('buff');
+        },
+        onManualEnd: () => { player.manualMode = false; },
+        
+        onBossWarning: () => { enemies = []; spawnBoss(); },
+        onLevelStart: (lvl) => { initGame(lvl); gameRunning = true; },
+        
+        // === 专属技能触发 ===
+        onBoostTrigger: (id) => {
+            if(id === 'shield_recharge') {
+                // 专属增益：护盾充能 + 范围伤害
+                particles.push(new Particle(player.x, player.y, 100, 'rgba(0, 230, 118, 0.5)', {x:0, y:0}));
+                enemies.forEach(e => { if(Math.hypot(player.x - e.x, player.y - e.y) < 200) e.hp -= 3; });
+                playSound('buff');
+            }
+            if(id === 'scatter_shot') {
+                // ★ 必杀技：星爆光波 ★
+                triggerUltimateEffect();
+                // 全屏散射 + 消灭所有敌人
+                enemies.forEach(e => { 
+                    e.hp -= 30;
+                    for(let j=0; j<10; j++) {
+                        particles.push(new Particle(e.x, e.y, Math.random()*15+5, '#00b0ff', 
+                            {x:(Math.random()-0.5)*10, y:(Math.random()-0.5)*10}));
+                    }
+                });
+                // 发射36道光波
+                for(let i=0; i<36; i++) {
+                    setTimeout(() => {
+                        const angle = (Math.PI * 2 / 36) * i;
+                        projectiles.push(new Projectile(player.x, player.y, { x: Math.cos(angle)*12, y: Math.sin(angle)*12 }));
+                    }, i * 20);
+                }
+            }
+        },
+        
+        // === 通用增益：生命恢复 ===
+        onBuffHeal: (amt) => { 
+            particles.push(new Particle(player.x, player.y, 50, '#00e676', {x:0, y:0})); 
+            player.shield = Math.min(player.maxShield, (player.shield || 0) + 1);
+            playSound('buff');
+        },
+        
+        // === 通用增益：攻击增强 ===
+        onBuffAtk: (multiplier, duration) => { 
+            player.powerUpTimer = duration * 60;
+            player.atkMultiplier = multiplier || 1.5;
+            particles.push(new Particle(player.x, player.y, 50, '#ff9800', {x:0, y:0}));
+            playSound('buff');
+        },
+        
+        // === 通用增益：防御增强 ===
+        onBuffDef: (multiplier, duration) => {
+            player.defTimer = duration * 60;
+            player.defMultiplier = multiplier || 0.7;
+            particles.push(new Particle(player.x, player.y, 50, '#2196f3', {x:0, y:0}));
+            playSound('buff');
+        }
+    });
+
+    function initGame(level) {
+        player = new Player();
+        projectiles = [];
+        enemies = [];
+        particles = [];
+        stars = [];
+        for(let i = 0; i < 80; i++) stars.push(new Star());
+    }
+
+    class Player {
+        constructor() {
+            this.radius = 20;
+            this.x = canvas.width / 2;
+            this.y = canvas.height - 100;
+            this.color = 'white';
+            this.powerUpTimer = 0;
+            this.atkMultiplier = 1;
+            this.defTimer = 0;
+            this.defMultiplier = 1;
+            this.shield = 3;
+            this.maxShield = 3;
+            this.manualMode = false;
+        }
+
+        draw() {
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y - this.radius);
+            ctx.lineTo(this.x - this.radius, this.y + this.radius);
+            ctx.lineTo(this.x, this.y + this.radius / 1.5);
+            ctx.lineTo(this.x + this.radius, this.y + this.radius);
+            ctx.closePath();
+            ctx.fillStyle = this.powerUpTimer > 0 ? '#ff4081' : this.color;
+            ctx.fill();
+            ctx.beginPath(); ctx.moveTo(this.x - 10, this.y + this.radius);
+            ctx.lineTo(this.x, this.y + this.radius + (Math.random() * 15 + 10));
+            ctx.lineTo(this.x + 10, this.y + this.radius);
+            ctx.fillStyle = 'orange'; ctx.fill();
+        }
+
+        update() {
+            if (KOCore.isManualMode) {
+                const dx = mouse.x - this.x;
+                const dy = mouse.y - this.y;
+                this.x += dx * 0.1;
+                this.y += dy * 0.1;
+            } else {
+                // AI Auto-Pilot
+                let targetX = canvas.width / 2;
+                
+                // Dodge
+                let nearestEnemy = null;
+                let minDist = 150;
+                enemies.forEach(e => {
+                    let d = Math.hypot(e.x - this.x, e.y - this.y);
+                    if(d < minDist && e.y < this.y) { minDist = d; nearestEnemy = e; }
+                });
+                
+                if(nearestEnemy) {
+                    if(nearestEnemy.x < this.x) targetX = this.x + 50;
+                    else targetX = this.x - 50;
+                } else {
+                    let target = enemies[0];
+                    if(target) targetX = target.x;
+                }
+                
+                this.x += (targetX - this.x) * 0.05;
+                this.y += ( (canvas.height-100) - this.y ) * 0.05;
+            }
+
+            // 增益倒计时
+            if (this.powerUpTimer > 0) { this.powerUpTimer--; if(this.powerUpTimer <= 0) this.atkMultiplier = 1; }
+            if (this.defTimer > 0) { this.defTimer--; if(this.defTimer <= 0) this.defMultiplier = 1; }
+            
+            this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
+            this.y = Math.max(this.radius, Math.min(canvas.height - this.radius, this.y));
+        }
+    }
+
+    class Projectile {
+        constructor(x, y, velocity) {
+            this.x = x; this.y = y; this.velocity = velocity;
+            this.radius = 4; this.color = '#0ff';
+        }
+        draw() {
+            ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+            ctx.fillStyle = this.color; ctx.fill();
+            ctx.shadowBlur = 10; ctx.shadowColor = this.color;
+        }
+        update() {
+            this.draw();
+            this.x += this.velocity.x; this.y += this.velocity.y;
+            ctx.shadowBlur = 0;
+        }
+    }
+
+    class Enemy {
+        constructor(isBoss) {
+            this.isBoss = isBoss;
+            this.radius = isBoss ? 60 : (Math.random() * 15 + 15);
+            this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+            this.y = -this.radius;
+            this.color = isBoss ? '#ff5252' : `hsl(${Math.random() * 360}, 50%, 50%)`;
+            this.velocity = { x: 0, y: isBoss ? 0.5 : (Math.random() + 1.5) };
+            this.hp = isBoss ? 50 + (KOCore.progress.level * 20) : 1;
+            this.maxHp = this.hp;
+        }
+        draw() {
+            ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+            ctx.fillStyle = this.color; ctx.fill();
+            if(this.isBoss) {
+                ctx.fillStyle = 'red'; ctx.fillRect(this.x-40, this.y-80, 80, 5);
+                ctx.fillStyle = '#00e676'; ctx.fillRect(this.x-40, this.y-80, 80 * (this.hp/this.maxHp), 5);
+            }
+        }
+        update() {
+            this.draw();
+            this.x += this.velocity.x; this.y += this.velocity.y;
+        }
+    }
+
+    class Particle {
+        constructor(x, y, radius, color, velocity) {
+            this.x = x; this.y = y; this.radius = radius;
+            this.color = color; this.velocity = velocity;
+            this.alpha = 1;
+        }
+        draw() {
+            ctx.save(); ctx.globalAlpha = this.alpha;
+            ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+            ctx.fillStyle = this.color; ctx.fill();
+            ctx.restore();
+        }
+        update() {
+            this.draw();
+            this.velocity.x *= 0.98; this.velocity.y *= 0.98;
+            this.x += this.velocity.x; this.y += this.velocity.y;
+            this.alpha -= 0.02;
+        }
+    }
+
+    class Star {
+        constructor() {
+            this.x = Math.random() * canvas.width; this.y = Math.random() * canvas.height;
+            this.radius = Math.random() * 1.5; this.velocity = Math.random() * 3 + 0.5;
+        }
+        draw() {
+            ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+            ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
+        }
+        update() {
+            this.draw();
+            this.y += this.velocity;
+            if(this.y > canvas.height) { this.y = 0; this.x = Math.random() * canvas.width; }
+        }
+    }
+
+    function spawnBoss() { enemies.push(new Enemy(true)); }
+
+    function animate() {
+        if (!gameRunning && frameCount > 0) return;
+        animationId = requestAnimationFrame(animate);
+        
+        // 屏幕震动
+        ctx.save();
+        if(screenShake > 0) {
+            ctx.translate(Math.random()*screenShake - screenShake/2, Math.random()*screenShake - screenShake/2);
+            screenShake--;
+        }
+        
+        ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(0,0,canvas.width, canvas.height);
+        stars.forEach(s => s.update());
+
+        if (gameRunning) {
+            player.update();
+            player.draw();
+
+            if (frameCount % (player.powerUpTimer > 0 ? 5 : 15) === 0) {
+                projectiles.push(new Projectile(player.x, player.y - 20, {x: 0, y: -10}));
+            }
+
+            particles.forEach((p, i) => { if(p.alpha<=0) particles.splice(i,1); else p.update(); });
+            projectiles.forEach((p, i) => {
+                p.update();
+                if(p.y < 0) setTimeout(()=>projectiles.splice(i,1),0);
+            });
+
+            enemies.forEach((e, i) => {
+                e.update();
+                const distP = Math.hypot(player.x - e.x, player.y - e.y);
+                if (distP - e.radius - player.radius < 0) {
+                    gameRunning = false; KOCore.restartLevel();
+                }
+                projectiles.forEach((p, pi) => {
+                    const distB = Math.hypot(p.x - e.x, p.y - e.y);
+                    if (distB - e.radius - p.radius < 1) {
+                        for(let k=0; k<5; k++) particles.push(new Particle(p.x, p.y, Math.random()*3, e.color, {x:(Math.random()-0.5)*5, y:(Math.random()-0.5)*5}));
+                        e.hp--;
+                        setTimeout(()=>projectiles.splice(pi,1),0);
+                        if(e.hp <= 0) {
+                            setTimeout(()=>enemies.splice(i,1),0);
+                            if(e.isBoss) KOCore.levelComplete();
+                        }
+                    }
+                });
+                if(e.y > canvas.height + 50) setTimeout(()=>enemies.splice(i,1),0);
+            });
+
+            if (!KOCore.progress.bossActive) {
+                let spawnRate = 60 - (KOCore.progress.level * 5);
+                if (frameCount % Math.max(20, spawnRate) === 0) enemies.push(new Enemy(false));
+            }
+            frameCount++;
+        }
+        
+        ctx.restore();
+        
+        // 屏幕闪白效果
+        if(screenFlash > 0) {
+            ctx.fillStyle = `rgba(255,255,255,${screenFlash/25})`;
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+            screenFlash--;
+        }
+    }
+</script>
+</body>
+</html>

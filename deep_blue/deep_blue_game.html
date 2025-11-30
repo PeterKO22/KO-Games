@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>深蓝海战</title>
+    <script src="../common/ko_core.js"></script>
+</head>
+<body>
+<!-- Game content managed by KOCore -->
+<script>
+    let canvas, ctx;
+    let gameState = 'idle';
+    let bgOffset = 0;
+    
+    // Entities
+    let player;
+    let bullets = [];
+    let enemyBullets = [];
+    let enemies = [];
+    let particles = [];
+
+    const ICON_REPAIR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" fill="#4caf50" stroke="none"/></svg>`;
+    const ICON_TORPEDO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h18v4H2z" fill="#ff9800" stroke="none"/><path d="M20 12l4 2-4 2z" fill="#ff9800" stroke="none"/></svg>`;
+
+    // 音效系统
+    const playSound = (type) => {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            if (type === 'ultimate') {
+                // 必杀技音效：震撼的低频爆炸
+                oscillator.frequency.setValueAtTime(100, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.3);
+                gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+                oscillator.start(); oscillator.stop(audioCtx.currentTime + 0.5);
+            } else if (type === 'buff') {
+                // 增益音效：上升音调
+                oscillator.frequency.setValueAtTime(400, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.2);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start(); oscillator.stop(audioCtx.currentTime + 0.3);
+            }
+        } catch(e) {}
+    };
+
+    // 必杀技特效：全屏闪白 + 震动
+    let screenFlash = 0;
+    let screenShake = 0;
+    const triggerUltimateEffect = () => {
+        screenFlash = 20;
+        screenShake = 15;
+        playSound('ultimate');
+    };
+
+    KOCore.init({
+        boosts: [
+            // 必杀技：高能量消耗，强力效果
+            { id: 'torpedo_barrage', name: '鱼雷风暴', cost: 18, icon: ICON_TORPEDO, type: 'ultimate', desc: '全屏鱼雷轰炸' },
+            // 专属增益：中等能量消耗，增强效果
+            { id: 'repair', name: '紧急抢修', cost: 6, icon: ICON_REPAIR, type: 'exclusive', desc: '恢复护盾' }
+        ],
+        onInit: (container) => {
+            canvas = document.createElement('canvas');
+            container.appendChild(canvas);
+            ctx = canvas.getContext('2d');
+            
+            const resize = () => {
+                canvas.width = container.clientWidth;
+                canvas.height = container.clientHeight;
+            };
+            window.addEventListener('resize', resize);
+            resize();
+            
+            canvas.addEventListener('mousemove', (e) => {
+                if (KOCore.isManualMode && gameState === 'playing' && player) {
+                    const rect = canvas.getBoundingClientRect();
+                    player.x = e.clientX - rect.left;
+                    player.y = e.clientY - rect.top;
+                    player.x = Math.max(20, Math.min(canvas.width-20, player.x));
+                    player.y = Math.max(20, Math.min(canvas.height-20, player.y));
+                }
+            });
+
+            initGame(1);
+            loop();
+        },
+        onStart: () => { gameState = 'playing'; },
+        onPause: () => { gameState = 'paused'; },
+        onResume: () => { gameState = 'playing'; },
+        
+        // === 手工接管 ===
+        onManualStart: () => { 
+            player.manualMode = true;
+            particles.push({x:player.x, y:player.y, r:50, color:'#fff', life:30});
+            playSound('buff');
+        },
+        onManualEnd: () => { player.manualMode = false; },
+        
+        onBossWarning: () => { enemies = []; spawnBoss(); },
+        onLevelStart: (lvl) => { initGame(lvl); gameState = 'playing'; },
+        
+        // === 专属技能触发 ===
+        onBoostTrigger: (id) => {
+            if(id === 'repair') {
+                // 专属增益：恢复护盾
+                if(player.shield < player.maxShield) player.shield++;
+                particles.push({x:player.x, y:player.y, r:50, color:'#00e676', life:20});
+                playSound('buff');
+            }
+            if(id === 'torpedo_barrage') {
+                // ★ 必杀技：鱼雷风暴 ★
+                triggerUltimateEffect();
+                // 消灭所有敌人 + 发射大量鱼雷
+                enemies.forEach(e => { 
+                    e.hp -= 20;
+                    for(let j=0; j<8; j++) particles.push({x:e.x+e.w/2, y:e.y+e.h/2, r:Math.random()*20+10, color:'#ff9800', life:30});
+                });
+                for(let i=0; i<10; i++) {
+                    setTimeout(() => {
+                        bullets.push({
+                            x: Math.random() * canvas.width, y: player.y,
+                            w: 8, h: 25, color: '#ff9800', speed: -18, isPlayer: true, dmg: 8
+                        });
+                    }, i * 50);
+                }
+            }
+        },
+        
+        // === 通用增益：生命恢复 ===
+        onBuffHeal: (amt) => { 
+            if(player.shield < player.maxShield) {
+                player.shield = Math.min(player.maxShield, player.shield + 1);
+                particles.push({x:player.x, y:player.y, r:40, color:'#00e676', life:25});
+                playSound('buff');
+            }
+        },
+        
+        // === 通用增益：攻击增强 ===
+        onBuffAtk: (multiplier, duration) => { 
+            player.powerTimer = duration * 60;
+            player.atkMultiplier = multiplier || 1.5;
+            particles.push({x:player.x, y:player.y, r:40, color:'#ff9800', life:25});
+            playSound('buff');
+        },
+        
+        // === 通用增益：防御增强 ===
+        onBuffDef: (multiplier, duration) => {
+            player.defTimer = duration * 60;
+            player.defMultiplier = multiplier || 0.7;
+            particles.push({x:player.x, y:player.y, r:40, color:'#2196f3', life:25});
+            playSound('buff');
+        }
+    });
+
+    function initGame(lvl) {
+        player = {
+            x: canvas.width/2, y: canvas.height-100, w: 40, h: 40,
+            color: '#00BFFF', 
+            shield: 3, maxShield: 3 + Math.floor(lvl/2),
+            shootTimer: 0, 
+            powerTimer: 0, atkMultiplier: 1,    // 攻击增强
+            defTimer: 0, defMultiplier: 1,       // 防御增强
+            manualMode: false
+        };
+        bullets = [];
+        enemyBullets = [];
+        enemies = [];
+        particles = [];
+        screenFlash = 0;
+        screenShake = 0;
+    }
+
+    function spawnBoss() {
+        enemies.push({
+            x: canvas.width/2 - 75, y: -150, w: 150, h: 100,
+            color: '#F1C40F', hp: 50 + (KOCore.progress.level * 20), maxHp: 50,
+            isBoss: true, state: 'enter', missileTimer: 0
+        });
+    }
+
+    function loop() {
+        requestAnimationFrame(loop);
+        
+        // 屏幕震动效果
+        ctx.save();
+        if(screenShake > 0) {
+            ctx.translate(Math.random()*screenShake - screenShake/2, Math.random()*screenShake - screenShake/2);
+            screenShake--;
+        }
+        
+        bgOffset += 2; if(bgOffset >= canvas.height) bgOffset = 0;
+        ctx.fillStyle = '#006994'; ctx.fillRect(0,0,canvas.width, canvas.height);
+        ctx.strokeStyle = '#008ABC'; ctx.lineWidth = 2;
+        for(let i=0; i<canvas.height+50; i+=50) {
+            let y = (i + bgOffset) % canvas.height;
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        if (gameState !== 'playing') {
+            if(player) drawPlayer();
+            ctx.restore();
+            // 屏幕闪白效果
+            if(screenFlash > 0) {
+                ctx.fillStyle = `rgba(255,255,255,${screenFlash/20})`;
+                ctx.fillRect(0,0,canvas.width,canvas.height);
+                screenFlash--;
+            }
+            return;
+        }
+
+        // Player 增益倒计时
+        if(player.powerTimer > 0) { player.powerTimer--; if(player.powerTimer<=0) player.atkMultiplier = 1; }
+        if(player.defTimer > 0) { player.defTimer--; if(player.defTimer<=0) player.defMultiplier = 1; }
+        player.shootTimer++;
+        if(player.shootTimer > (player.powerTimer > 0 ? 5 : 10)) {
+            // 应用攻击增强
+            const dmg = Math.round(1 * player.atkMultiplier);
+            bullets.push({
+                x: player.x, y: player.y - 20, 
+                w: 6, h: 15, color: player.powerTimer > 0 ? '#ff4081' : 'yellow', 
+                speed: -10, isPlayer: true, dmg: dmg
+            });
+            player.shootTimer = 0;
+        }
+        
+        // --- Auto-Pilot AI ---
+        if (!KOCore.isManualMode) {
+            // Move towards center horizontal, avoid bullets
+            let targetX = canvas.width / 2;
+            let targetY = canvas.height - 100;
+            
+            // Dodge Logic
+            let danger = null;
+            let minDist = 100;
+            enemyBullets.forEach(b => {
+                if(b.y < player.y && Math.abs(b.x - player.x) < 60) {
+                    let d = Math.hypot(b.x - player.x, b.y - player.y);
+                    if(d < minDist) { minDist = d; danger = b; }
+                }
+            });
+            
+            if(danger) {
+                // Dodge away
+                if(danger.x < player.x) targetX = player.x + 50;
+                else targetX = player.x - 50;
+            } else {
+                // Align with nearest enemy to shoot
+                let targetEnemy = enemies[0];
+                if(targetEnemy) targetX = targetEnemy.x + targetEnemy.w/2;
+            }
+            
+            // Smooth move
+            player.x += (targetX - player.x) * 0.05;
+            player.y += (targetY - player.y) * 0.05;
+        }
+        
+        // Bounds
+        player.x = Math.max(20, Math.min(canvas.width-20, player.x));
+        player.y = Math.max(20, Math.min(canvas.height-20, player.y));
+
+        drawPlayer();
+
+        // Enemies Logic
+        if(!KOCore.progress.bossActive) {
+            if(Math.random() < 0.02 + (KOCore.progress.level * 0.005)) {
+                let type = Math.random() > 0.7 ? 'white' : 'green';
+                enemies.push({
+                    x: Math.random()*(canvas.width-40), y: -50,
+                    w: type=='green'?30:50, h: type=='green'?30:40,
+                    color: type=='green'?'#2ECC71':'#ECF0F1',
+                    hp: type=='green'?1:5, type: type,
+                    speed: type=='green'?3:1.5, shootTimer: Math.random()*100
+                });
+            }
+        }
+
+        enemies.forEach((e, i) => {
+            if(e.isBoss) {
+                if(e.state === 'enter') {
+                    e.y += 2; if(e.y > 50) e.state = 'fight';
+                } else {
+                    e.x += Math.sin(Date.now()/500) * 3;
+                    e.missileTimer++;
+                    if(e.missileTimer > 100) {
+                        enemyBullets.push({x: e.x+e.w/2, y: e.y+e.h, w: 8, h: 8, color:'red', vx: 0, vy: 4});
+                        enemyBullets.push({x: e.x+e.w/2, y: e.y+e.h, w: 8, h: 8, color:'red', vx: -2, vy: 3});
+                        enemyBullets.push({x: e.x+e.w/2, y: e.y+e.h, w: 8, h: 8, color:'red', vx: 2, vy: 3});
+                        e.missileTimer = 0;
+                    }
+                }
+            } else {
+                e.y += e.speed;
+                e.shootTimer++;
+                if(e.type === 'white' && e.shootTimer > 100) {
+                    enemyBullets.push({x: e.x+e.w/2, y: e.y+e.h, w: 6, h: 10, color:'red', vx: 0, vy: 5});
+                    e.shootTimer = 0;
+                }
+            }
+            
+            ctx.fillStyle = e.color; ctx.fillRect(e.x, e.y, e.w, e.h);
+            if(e.isBoss) {
+                ctx.fillStyle = 'red'; ctx.fillRect(e.x, e.y-10, e.w, 5);
+                ctx.fillStyle = '#00e676'; ctx.fillRect(e.x, e.y-10, e.w * (e.hp/e.maxHp), 5);
+            }
+
+            if(rectCollide(e.x, e.y, e.w, e.h, player.x-20, player.y-20, 40, 40)) {
+                player.shield--;
+                enemies.splice(i, 1);
+                checkGameOver();
+            }
+            if(e.y > canvas.height) enemies.splice(i, 1);
+        });
+
+        bullets.forEach((b, i) => {
+            b.y += b.speed;
+            ctx.fillStyle = b.color; ctx.fillRect(b.x-b.w/2, b.y, b.w, b.h);
+            if(b.y < 0) { bullets.splice(i, 1); return; }
+            enemies.forEach((e, ei) => {
+                if(rectCollide(b.x-b.w/2, b.y, b.w, b.h, e.x, e.y, e.w, e.h)) {
+                    e.hp -= b.dmg;
+                    bullets.splice(i, 1);
+                    particles.push({x:b.x, y:b.y, r:10, color:'orange', life:10});
+                    if(e.hp <= 0) {
+                        enemies.splice(ei, 1);
+                        if(e.isBoss) KOCore.levelComplete();
+                    }
+                }
+            });
+        });
+
+        enemyBullets.forEach((b, i) => {
+            b.x += b.vx; b.y += b.vy;
+            ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x, b.y, b.w/2, 0, Math.PI*2); ctx.fill();
+            if(b.y > canvas.height) { enemyBullets.splice(i, 1); return; }
+            if(rectCollide(b.x-b.w/2, b.y-b.w/2, b.w, b.w, player.x-20, player.y-20, 40, 40)) {
+                // 应用防御减伤
+                if(player.defTimer > 0) {
+                    // 有防御增益时，30%几率完全免疫
+                    if(Math.random() > player.defMultiplier) {
+                        particles.push({x:player.x, y:player.y, r:30, color:'#2196f3', life:15});
+                    } else {
+                        player.shield--;
+                        particles.push({x:player.x, y:player.y, r:20, color:'red', life:20});
+                    }
+                } else {
+                    player.shield--;
+                    particles.push({x:player.x, y:player.y, r:20, color:'red', life:20});
+                }
+                enemyBullets.splice(i, 1);
+                checkGameOver();
+            }
+        });
+
+        particles.forEach((p, i) => {
+            ctx.globalAlpha = p.life / 20;
+            ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+            p.life--;
+            if(p.life <= 0) particles.splice(i, 1);
+        });
+        ctx.globalAlpha = 1;
+
+        ctx.fillStyle = 'white'; ctx.font = '20px monospace';
+        let hearts = "";
+        for(let i=0; i<player.shield; i++) hearts += "❤️";
+        ctx.fillText("Shield: " + hearts, 20, 40);
+        
+        // 显示增益状态
+        let buffY = 60;
+        if(player.powerTimer > 0) { ctx.fillStyle = '#ff9800'; ctx.fillText("⚔️ ATK UP", 20, buffY); buffY += 20; }
+        if(player.defTimer > 0) { ctx.fillStyle = '#2196f3'; ctx.fillText("🛡️ DEF UP", 20, buffY); buffY += 20; }
+        
+        ctx.restore();
+        
+        // 屏幕闪白效果（在 restore 之后）
+        if(screenFlash > 0) {
+            ctx.fillStyle = `rgba(255,255,255,${screenFlash/20})`;
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+            screenFlash--;
+        }
+    }
+
+    function drawPlayer() {
+        ctx.fillStyle = player.powerTimer>0 ? '#ff4081' : player.color;
+        ctx.beginPath(); ctx.moveTo(player.x, player.y-20);
+        ctx.lineTo(player.x-20, player.y+20); ctx.lineTo(player.x+20, player.y+20); ctx.fill();
+    }
+
+    function rectCollide(x1, y1, w1, h1, x2, y2, w2, h2) {
+        return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2;
+    }
+
+    function checkGameOver() {
+        if(player.shield <= 0) {
+            gameState = 'gameover';
+            KOCore.restartLevel();
+        }
+    }
+
+</script>
+</body>
+</html>

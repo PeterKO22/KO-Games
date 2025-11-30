@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KO 题库管理 | Question Bank Manager</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+            --panel: #16213e;
+            --accent: #0f3460;
+            --primary: #e94560;
+            --text: #fff;
+        }
+        body {
+            background: var(--bg); color: var(--text); font-family: sans-serif;
+            padding: 20px; max-width: 1200px; margin: 0 auto;
+        }
+        h1, h2 { color: var(--primary); }
+        .control-panel {
+            background: var(--panel); padding: 20px; border-radius: 10px;
+            margin-bottom: 20px; display: flex; gap: 15px; align-items: center;
+            flex-wrap: wrap;
+        }
+        button {
+            background: var(--accent); color: white; border: 1px solid var(--primary);
+            padding: 10px 20px; border-radius: 5px; cursor: pointer;
+        }
+        button:hover { background: var(--primary); }
+        
+        table { width: 100%; border-collapse: collapse; background: var(--panel); }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--accent); }
+        th { color: var(--primary); }
+        
+        .tag {
+            background: var(--accent); padding: 2px 8px; border-radius: 10px; font-size: 12px;
+        }
+        textarea {
+            width: 100%; height: 150px; background: #000; color: #0f0;
+            padding: 10px; border: 1px solid var(--accent); margin-top: 10px;
+        }
+        .tabs { display: flex; gap: 10px; margin-bottom: 10px; }
+        .tab { padding: 10px 20px; cursor: pointer; background: var(--panel); border-radius: 5px 5px 0 0; }
+        .tab.active { background: var(--primary); }
+        
+        /* Two-Level Select Styles */
+        select {
+            padding: 8px; border-radius: 5px; border: 1px solid var(--accent);
+            background: #000; color: #fff; font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>📚 KO 题库管理 (Question Bank)</h1>
+    
+    <div class="control-panel">
+        <button onclick="loadDefaultData()">🔄 重置为默认题库</button>
+        <button id="btnDelete" onclick="clearFilteredData()" style="background:#ff5252;display:none;">🗑️ 清空当前筛选题目</button>
+        <button id="btnClearAll" onclick="clearAllData()" style="background:#b71c1c;display:none;">💥 清空所有题库</button>
+        <button onclick="exportCSV()">⬇️ 导出 CSV</button>
+        <button onclick="hideSelected()">👁️ 隐藏选中题目</button>
+        <button onclick="showHidden()">👁️‍🗨️ 显示已隐藏</button>
+        <div style="flex-grow:1"></div>
+        <span id="statDisplay">题目总数: 0</span>
+        <span id="userInfo" style="margin-left:20px;"></span>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('view', event)">预览题库 (View)</div>
+        <div class="tab" onclick="switchTab('import', event)">导入题目 (Import)</div>
+    </div>
+
+    <!-- View Tab -->
+    <div id="tab-view">
+        <div class="control-panel" style="background:none; padding:0;">
+            <!-- Level 1: Subject -->
+            <select id="selSubject" onchange="updateTypeSelect()">
+                <option value="all">📚 所有科目 (All)</option>
+                <option value="math">🔢 数学 (Math)</option>
+                <option value="chinese">📝 语文 (Chinese)</option>
+                <option value="english">🔤 英语 (English)</option>
+                <option value="science">🧪 科学 (Science)</option>
+                <option value="fun">🎮 趣味 (Fun)</option>
+            </select>
+            
+            <!-- Level 2: Type -->
+            <select id="selType" onchange="renderTable()">
+                <option value="all">📂 所有类型 (All Types)</option>
+                <!-- Dynamic options will be populated here -->
+            </select>
+
+            <select id="filterDiff" onchange="renderTable()">
+                <option value="all">所有难度 (All Diff)</option>
+                <option value="low">简单 (Low)</option>
+                <option value="mid">中等 (Mid)</option>
+                <option value="high">困难 (High)</option>
+            </select>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>科目 (Subject)</th>
+                    <th>难度 (Diff)</th>
+                    <th>题目 (Question)</th>
+                    <th>答案 (Answer)</th>
+                    <th>选项 (Options)</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="qTableBody"></tbody>
+        </table>
+    </div>
+
+    <!-- Import Tab -->
+    <div id="tab-import" style="display:none;">
+        <h2>CSV 导入</h2>
+        <p>格式: <code>Subject.Type,Difficulty,Question,Answer,Opt1,Opt2,Opt3</code></p>
+        <p>示例: <code>math.calc,mid,15+25=?,40,30,35,45</code> (科目.类型 需用点分隔，如 math.calc)</p>
+        <textarea id="csvInput" placeholder="Paste CSV content here..."></textarea>
+        <br><br>
+        <button onclick="parseAndImport()">开始导入 (Import)</button>
+    </div>
+
+<script>
+    // Default Data
+    const DEFAULT_QUESTIONS = [
+        { id: 1, sub: 'math.calc', diff: 'low', q: '5 + 3 = ?', a: '8', opts: ['6', '7', '9'] },
+        { id: 2, sub: 'math.calc', diff: 'mid', q: '12 × 3 = ?', a: '36', opts: ['30', '32', '38'] },
+        { id: 3, sub: 'english.word', diff: 'low', q: 'Apple 的意思是?', a: '苹果', opts: ['香蕉', '梨子', '橙子'] },
+        { id: 4, sub: 'english.grammar', diff: 'mid', q: '"Run" 的过去式是?', a: 'Ran', opts: ['Runned', 'Running', 'Runs'] },
+        { id: 5, sub: 'chinese.poem', diff: 'low', q: '"床前明月光"的下一句?', a: '疑是地上霜', opts: ['低头思故乡', '举头望明月', '红掌拨清波'] },
+        { id: 6, sub: 'science.chem', diff: 'mid', q: '水的化学式是?', a: 'H₂O', opts: ['CO₂', 'O₂', 'NaCl'] }
+    ];
+
+    // Type Mapping for Dropdown
+    const SUB_TYPES = {
+        'math': [
+            { val: 'calc', label: '➗ 算术 (Calc)' },
+            { val: 'geo', label: '📐 几何 (Geometry)' },
+            { val: 'logic', label: '💡 逻辑 (Logic)' }
+        ],
+        'chinese': [
+            { val: 'poem', label: '📜 古诗 (Poem)' },
+            { val: 'char', label: '✍️ 汉字 (Character)' },
+            { val: 'idiom', label: '🗣️ 成语 (Idiom)' }
+        ],
+        'english': [
+            { val: 'word', label: '📖 单词 (Word)' },
+            { val: 'grammar', label: '📝 语法 (Grammar)' }
+        ],
+        'science': [
+            { val: 'phy', label: '⚛️ 物理 (Physics)' },
+            { val: 'chem', label: '🧪 化学 (Chemistry)' },
+            { val: 'bio', label: '🧬 生物 (Biology)' },
+            { val: 'astro', label: '🔭 天文 (Astronomy)' }
+        ],
+        'fun': [
+            { val: 'riddle', label: '🧩 猜谜语 (Riddles)' }
+        ]
+    };
+
+    let questions = [];
+    let isAdmin = false;
+    let showHiddenQuestions = false;
+    const API_BASE = 'http://localhost:8070/api';
+
+    async function init() {
+        // Check if user is admin
+        isAdmin = sessionStorage.getItem('ko_admin_auth') === 'true';
+        
+        // Show/hide admin buttons
+        if (isAdmin) {
+            document.getElementById('btnDelete').style.display = 'inline-block';
+            document.getElementById('btnClearAll').style.display = 'inline-block';
+            document.getElementById('userInfo').innerText = '👤 管理员模式';
+        } else {
+            document.getElementById('userInfo').innerText = '👤 普通用户模式';
+        }
+        
+        try {
+            const res = await fetch(`${API_BASE}/questions${isAdmin ? '?all=true' : ''}`);
+            const data = await res.json();
+            questions = data.questions || [];
+            
+            // Filter hidden questions for regular users
+            if (!isAdmin && !showHiddenQuestions) {
+                const hiddenIds = JSON.parse(localStorage.getItem('ko_hidden_questions') || '[]');
+                questions = questions.filter(q => !hiddenIds.includes(String(q.id)));
+            }
+            
+            // If empty, load defaults (admin only)
+            if (questions.length === 0 && isAdmin) {
+                questions = [...DEFAULT_QUESTIONS];
+                await save();
+            }
+        } catch(e) {
+            console.error('Failed to load questions:', e);
+            alert('加载题库失败');
+            questions = [];
+        }
+        updateTypeSelect(); // Init types
+        renderTable();
+    }
+
+    function updateTypeSelect() {
+        const sub = document.getElementById('selSubject').value;
+        const typeSel = document.getElementById('selType');
+        
+        // Clear existing
+        typeSel.innerHTML = '<option value="all">📂 所有类型 (All Types)</option>';
+        
+        if(sub !== 'all' && SUB_TYPES[sub]) {
+            SUB_TYPES[sub].forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t.val;
+                opt.innerText = t.label;
+                typeSel.appendChild(opt);
+            });
+        }
+        renderTable();
+    }
+
+    async function save() {
+        try {
+            const res = await fetch(`${API_BASE}/questions`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: 'replace', questions: questions})
+            });
+            const data = await res.json();
+            if (data.success) {
+                updateStats();
+                return true;
+            } else {
+                alert('保存失败: ' + (data.error || 'Unknown error'));
+                return false;
+            }
+        } catch(e) {
+            console.error('Save error:', e);
+            alert('保存失败: ' + e.message);
+            return false;
+        }
+    }
+
+    async function loadDefaultData() {
+        if(confirm('确定重置吗? 现有数据将丢失。')) {
+            try {
+                const res = await fetch(`${API_BASE}/questions`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({action: 'reset', default_questions: DEFAULT_QUESTIONS})
+                });
+                const data = await res.json();
+                if (data.success) {
+                    questions = [...DEFAULT_QUESTIONS];
+                    renderTable();
+                    alert('已重置为默认题库');
+                } else {
+                    alert('重置失败');
+                }
+            } catch(e) {
+                alert('重置失败: ' + e.message);
+            }
+        }
+    }
+
+    async function clearAllData() {
+        if (!isAdmin) {
+            alert('只有管理员可以清空题库');
+            return;
+        }
+        if(confirm('警告：这将清空整个题库！确定继续吗？')) {
+            try {
+                const res = await fetch(`${API_BASE}/questions?id=all&admin=true`, {
+                    method: 'DELETE'
+                });
+                const data = await res.json();
+                if (data.success) {
+                    questions = [];
+                    renderTable();
+                    alert(`已清空题库，删除了 ${data.deleted} 条题目`);
+                } else {
+                    alert('清空失败: ' + (data.error || ''));
+                }
+            } catch(e) {
+                alert('清空失败: ' + e.message);
+            }
+        }
+    }
+    
+    async function clearFilteredData() {
+        if (!isAdmin) {
+            alert('只有管理员可以删除题目');
+            return;
+        }
+        const selSub = document.getElementById('selSubject').value;
+        const selType = document.getElementById('selType').value;
+        const diffFilter = document.getElementById('filterDiff').value;
+        
+        // Construct filter logic same as render
+        let targetSub = '';
+        if(selSub !== 'all') {
+            targetSub = selSub;
+            if(selType !== 'all') targetSub += '.' + selType;
+        }
+        
+        if(!targetSub && diffFilter === 'all') {
+            alert("请先设置筛选条件，以免误删所有数据。若要清空所有，请使用红色按钮。");
+            return;
+        }
+        
+        if(confirm(`确定要删除匹配筛选条件 (科目: ${selSub}, 类型: ${selType}, 难度: ${diffFilter}) 的题目吗？`)) {
+            try {
+                const params = new URLSearchParams();
+                if(selSub !== 'all') params.append('subject', selSub);
+                if(selType !== 'all') params.append('type', selType);
+                if(diffFilter !== 'all') params.append('difficulty', diffFilter);
+                params.append('admin', 'true');
+                
+                const res = await fetch(`${API_BASE}/questions?${params}`, {
+                    method: 'DELETE'
+                });
+                const data = await res.json();
+                if (data.success) {
+                    // Reload questions from server
+                    await init();
+                    alert(`已删除 ${data.deleted} 条筛选题目`);
+                } else {
+                    alert('删除失败: ' + (data.error || ''));
+                }
+            } catch(e) {
+                alert('删除失败: ' + e.message);
+            }
+        }
+    }
+
+    function checkSubMatch(qSub, selSub, selType) {
+        if (selSub === 'all') return true;
+        
+        // e.g. qSub = 'math.calc', selSub = 'math'
+        // Match if qSub starts with 'math'
+        
+        // Specific logic:
+        // If selType is 'all': match 'math', 'math.calc', 'math.geo'
+        // If selType is 'calc': match 'math.calc' ONLY
+        
+        if (selType === 'all') {
+             return qSub === selSub || qSub.startsWith(selSub + '.');
+        } else {
+             return qSub === (selSub + '.' + selType);
+        }
+    }
+
+    function switchTab(tab, event) {
+        document.getElementById('tab-view').style.display = tab==='view'?'block':'none';
+        document.getElementById('tab-import').style.display = tab==='import'?'block':'none';
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        // 如果传入了事件对象，使用它；否则通过查找包含 tab 文本的元素来设置
+        if (event && event.target) {
+            event.target.classList.add('active');
+        } else {
+            // 通过查找包含对应文本的 tab 元素来设置 active
+            const tabs = document.querySelectorAll('.tab');
+            tabs.forEach(t => {
+                if ((tab === 'view' && t.textContent.includes('预览')) || 
+                    (tab === 'import' && t.textContent.includes('导入'))) {
+                    t.classList.add('active');
+                }
+            });
+        }
+    }
+
+    function renderTable() {
+        const tbody = document.getElementById('qTableBody');
+        tbody.innerHTML = '';
+        
+        const selSub = document.getElementById('selSubject').value;
+        const selType = document.getElementById('selType').value;
+        const diffFilter = document.getElementById('filterDiff').value;
+
+        const filtered = questions.filter(q => {
+            const subMatch = checkSubMatch(q.sub, selSub, selType);
+            const diffMatch = diffFilter === 'all' || q.diff === diffFilter;
+            return subMatch && diffMatch;
+        });
+
+        filtered.forEach(q => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${q.id}</td>
+                <td><span class="tag">${q.sub}</span></td>
+                <td><span class="tag" style="color:${getDiffColor(q.diff)}">${q.diff}</span></td>
+                <td>${q.q}</td>
+                <td style="color:#00e676;font-weight:bold;">${q.a}</td>
+                <td style="color:#aaa;">${q.opts.join(', ')}</td>
+                <td><button style="padding:2px 5px;font-size:12px;background:#ff5252" onclick="delQ(${q.id})">X</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+        updateStats();
+    }
+
+    function getDiffColor(d) {
+        if(d==='low') return '#00e676';
+        if(d==='mid') return '#ffd700';
+        if(d==='high') return '#ff5252';
+        return '#fff';
+    }
+
+    async function delQ(id) {
+        try {
+            const res = await fetch(`${API_BASE}/questions?id=${id}`, {
+                method: 'DELETE'
+            });
+            const data = await res.json();
+            if (data.success) {
+                questions = questions.filter(q => q.id !== id);
+                renderTable();
+            } else {
+                alert('删除失败');
+            }
+        } catch(e) {
+            alert('删除失败: ' + e.message);
+        }
+    }
+
+    function updateStats() {
+        document.getElementById('statDisplay').innerText = `题目总数: ${questions.length}`;
+    }
+
+    async function exportCSV() {
+        try {
+            const res = await fetch(`${API_BASE}/questions/export`);
+            const blob = await res.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'ko_questions.csv';
+            a.click();
+            window.URL.revokeObjectURL(url);
+        } catch(e) {
+            alert('导出失败: ' + e.message);
+        }
+    }
+
+    async function parseAndImport() {
+        const text = document.getElementById('csvInput').value.trim();
+        if(!text) return;
+        
+        // Get current username
+        const username = localStorage.getItem('ko_user') ? JSON.parse(localStorage.getItem('ko_user')).name : 'anonymous';
+        
+        try {
+            const res = await fetch(`${API_BASE}/questions`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: 'import', csv: text, author: username})
+            });
+            const data = await res.json();
+            if (data.success) {
+                // Reload questions from server
+                await init();
+                alert(`成功导入题目! 题目已提交审核，等待管理员审核通过后即可使用。`);
+                document.getElementById('csvInput').value = '';
+                switchTab('view');
+            } else {
+                alert('导入失败: ' + (data.error || 'Unknown error'));
+            }
+        } catch(e) {
+            alert('导入失败: ' + e.message);
+        }
+    }
+
+    async function hideQ(id) {
+        const hiddenIds = JSON.parse(localStorage.getItem('ko_hidden_questions') || '[]');
+        if (!hiddenIds.includes(String(id))) {
+            hiddenIds.push(String(id));
+            localStorage.setItem('ko_hidden_questions', JSON.stringify(hiddenIds));
+            alert('题目已隐藏，将不会在游戏中出现');
+            await init();
+        }
+    }
+
+    async function hideSelected() {
+        const checkboxes = document.querySelectorAll('.q-checkbox:checked');
+        const ids = Array.from(checkboxes).map(cb => cb.value);
+        if (ids.length === 0) {
+            alert('请先选择要隐藏的题目');
+            return;
+        }
+        const hiddenIds = JSON.parse(localStorage.getItem('ko_hidden_questions') || '[]');
+        ids.forEach(id => {
+            if (!hiddenIds.includes(String(id))) {
+                hiddenIds.push(String(id));
+            }
+        });
+        localStorage.setItem('ko_hidden_questions', JSON.stringify(hiddenIds));
+        alert(`已隐藏 ${ids.length} 道题目`);
+        await init();
+    }
+
+    function showHidden() {
+        showHiddenQuestions = !showHiddenQuestions;
+        init();
+    }
+
+    function toggleSelectAll() {
+        const selectAll = document.getElementById('selectAll');
+        const checkboxes = document.querySelectorAll('.q-checkbox');
+        checkboxes.forEach(cb => cb.checked = selectAll.checked);
+    }
+
+    async function approveQ(id) {
+        try {
+            const res = await fetch(`${API_BASE}/questions/approve/${id}`, {method: 'POST'});
+            const data = await res.json();
+            if (data.success) {
+                alert('题目已通过审核');
+                await init();
+            } else {
+                alert('操作失败');
+            }
+        } catch(e) {
+            alert('操作失败: ' + e.message);
+        }
+    }
+
+    async function rejectQ(id) {
+        if (!confirm('确定要拒绝这道题目吗？')) return;
+        try {
+            const res = await fetch(`${API_BASE}/questions/reject/${id}`, {method: 'POST'});
+            const data = await res.json();
+            if (data.success) {
+                alert('题目已拒绝');
+                await init();
+            } else {
+                alert('操作失败');
+            }
+        } catch(e) {
+            alert('操作失败: ' + e.message);
+        }
+    }
+
+    init();
+</script>
+</body>
+</html>

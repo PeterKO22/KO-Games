@@ -1,0 +1,9 @@
+{
+    "id": "tank",
+    "title": "欧文的变形机甲坦克",
+    "description": "控制可以变形的超级机甲，在坦克和机甲形态间切换，消灭所有敌人！",
+    "tags": ["射击", "动作", "机甲"],
+    "author": "Owen",
+    "entry": "tank_game.html",
+    "date": "2023-10-27"
+}

@@ -1,0 +1,6 @@
+<svg width="400" height="225" xmlns="http://www.w3.org/2000/svg">
+  <rect width="100%" height="100%" fill="#2c3e50"/>
+  <circle cx="200" cy="112" r="80" fill="#e74c3c" opacity="0.5"/>
+  <text x="50%" y="45%" dominant-baseline="middle" text-anchor="middle" font-family="Arial" font-size="60">🐵 vs 👾</text>
+  <text x="50%" y="75%" dominant-baseline="middle" text-anchor="middle" font-family="Arial Black" font-size="30" fill="#f1c40f">西游算术</text>
+</svg>

@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KK的西游大乱斗</title>
+    <script src="../common/ko_core.js"></script>
+    <style>
+        .game-canvas { width: 100%; height: 100%; display: block; }
+    </style>
+</head>
+<body>
+<script>
+    // ========== 游戏配置 ==========
+    const CONFIG = {
+        playerSpeed: 4,
+        autoAttackRange: 120,
+        autoAttackCooldown: 40,
+        ultimateRadius: 350,
+        enemyCount: 4,
+        killsToWin: 20
+    };
+
+    // 角色配置
+    const CHARS = {
+        wukong: { name: '孙悟空', avatar: '🐵', color: '#ffd700', weapon: '🏏', 
+                  desc: '攻击力强', atk: 4, def: 0, hp: 80, speed: 5 },
+        tangseng: { name: '唐僧', avatar: '🙏', color: '#ff5722', weapon: '📿',
+                   desc: '生命值高', atk: 2, def: 2, hp: 120, speed: 3 },
+        bajie: { name: '猪八戒', avatar: '🐷', color: '#e91e63', weapon: '🔱',
+                desc: '攻守均衡', atk: 3, def: 1, hp: 100, speed: 4 },
+        wujing: { name: '沙悟净', avatar: '🧔', color: '#2196f3', weapon: '🪄',
+                 desc: '速度最快', atk: 3, def: 0, hp: 90, speed: 6 }
+    };
+
+    // 敌人类型
+    const ENEMY_TYPES = [
+        { name: '小妖', avatar: '👾', hp: 15, atk: 5, speed: 1.5 },
+        { name: '蝙蝠精', avatar: '🦇', hp: 12, atk: 4, speed: 2.5 },
+        { name: '毒蛇', avatar: '🐍', hp: 10, atk: 6, speed: 2 },
+        { name: '骷髅', avatar: '💀', hp: 20, atk: 7, speed: 1 },
+        { name: '幽灵', avatar: '👻', hp: 8, atk: 3, speed: 3 }
+    ];
+
+    const BOSS_TYPES = [
+        { name: '黑熊精', avatar: '🐻', hp: 150, atk: 12, speed: 1.5 },
+        { name: '银角大王', avatar: '👹', hp: 200, atk: 15, speed: 1.2 },
+        { name: '红孩儿', avatar: '🔥', hp: 250, atk: 18, speed: 1.8 }
+    ];
+
+    // ========== 游戏状态 ==========
+    let canvas, ctx;
+    let gameState = 'charSelect';
+    let selectedChar = null;
+    let player = null;
+    let enemies = [];
+    let effects = [];
+    let particles = [];
+    let keys = {};
+    let killCount = 0;
+    let screenFlash = 0;
+    let screenShake = 0;
+
+    // ========== 音效系统 ==========
+    function playSound(type) {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            const sounds = {
+                attack: { freq: [300, 200], type: 'square', dur: 0.1 },
+                hit: { freq: [200, 100], type: 'sawtooth', dur: 0.15 },
+                ultimate: { freq: [150, 50], type: 'square', dur: 0.5 },
+                buff: { freq: [400, 800], type: 'sine', dur: 0.2 },
+                kill: { freq: [500, 700, 900], type: 'sine', dur: 0.2 },
+                select: { freq: [440, 550], type: 'sine', dur: 0.1 }
+            };
+            
+            const s = sounds[type] || sounds.attack;
+            osc.type = s.type;
+            osc.frequency.setValueAtTime(s.freq[0], audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(s.freq[s.freq.length-1], audioCtx.currentTime + s.dur);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + s.dur);
+            osc.start();
+            osc.stop(audioCtx.currentTime + s.dur);
+        } catch(e) {}
+    }
+
+    // ========== 图标 ==========
+    const ICONS = {
+        strike: `<svg viewBox="0 0 24 24" fill="none"><path d="M14.5 2.5l-5 19M6 12h12" stroke="#ffd700" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="#ffd70033"/></svg>`,
+        shield: `<svg viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="#00e676" stroke="#00c853" stroke-width="2"/></svg>`
+    };
+
+    // ========== KOCore 初始化 ==========
+    KOCore.init({
+        boosts: [
+            { id: 'golden_strike', name: '金箍棒横扫', cost: 15, icon: ICONS.strike, type: 'ultimate', desc: '全屏清扫敌人' },
+            { id: 'scripture_shield', name: '紧箍咒盾', cost: 6, icon: ICONS.shield, type: 'exclusive', desc: '无敌5秒' }
+        ],
+        onInit: (container) => {
+            canvas = document.createElement('canvas');
+            canvas.className = 'game-canvas';
+            container.appendChild(canvas);
+            ctx = canvas.getContext('2d');
+            
+            function resize() {
+                canvas.width = container.clientWidth;
+                canvas.height = container.clientHeight;
+            }
+            resize();
+            window.addEventListener('resize', resize);
+            
+            // 键盘控制
+            document.addEventListener('keydown', e => {
+                keys[e.key.toLowerCase()] = true;
+                if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase())) {
+                    e.preventDefault();
+                }
+            });
+            document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+            
+            // 鼠标/触摸控制
+            let mousePos = null;
+            canvas.addEventListener('mousemove', e => {
+                const rect = canvas.getBoundingClientRect();
+                mousePos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            });
+            canvas.addEventListener('mouseleave', () => mousePos = null);
+            canvas.mousePos = () => mousePos;
+            
+            // 显示角色选择
+            showCharacterSelect();
+            gameLoop();
+        },
+        onStart: () => {
+            if (selectedChar && gameState === 'ready') {
+                gameState = 'playing';
+                for (let i = 0; i < CONFIG.enemyCount; i++) spawnEnemy();
+            }
+        },
+        onPause: () => { if (gameState === 'playing') gameState = 'paused'; },
+        onResume: () => { if (gameState === 'paused') gameState = 'playing'; },
+        onManualStart: () => { if (player) player.manualMode = true; playSound('buff'); },
+        onManualEnd: () => { if (player) player.manualMode = false; },
+        onBossWarning: () => { enemies = []; spawnBoss(); },
+        onLevelStart: (lvl) => { initLevel(lvl); gameState = 'playing'; },
+        onBoostTrigger: (id) => {
+            if (id === 'golden_strike') triggerUltimate();
+            if (id === 'scripture_shield') activateShield();
+        },
+        onBuffHeal: () => {
+            if (!player) return;
+            const amt = 30;
+            player.hp = Math.min(player.maxHp, player.hp + amt);
+            addEffect(player.x, player.y, `💚+${amt}`, 40);
+            playSound('buff');
+        },
+        onBuffAtk: () => {
+            if (!player) return;
+            player.atkBuff = 2;
+            player.atkBuffTimer = 600;
+            addEffect(player.x, player.y, '⚔️攻击x2', 50);
+            playSound('buff');
+        },
+        onBuffDef: () => {
+            if (!player) return;
+            player.defBuff = 0.5;
+            player.defBuffTimer = 600;
+            addEffect(player.x, player.y, '🛡️防御+50%', 50);
+            playSound('buff');
+        },
+        onAnswerCorrect: () => {
+            if (!player) return;
+            // 答对题：增加能量冲击
+            player.chargeAttack = 3;
+            addEffect(player.x, player.y, '⚡能量充能!', 40);
+        }
+    });
+
+    // ========== 角色选择界面 (HTML版本) ==========
+    function showCharacterSelect() {
+        gameState = 'charSelect';
+        
+        // 隐藏KOCore启动界面
+        const koOverlay = document.getElementById('ko-game-overlay');
+        if (koOverlay) koOverlay.style.display = 'none';
+        const koPanel = document.getElementById('ko-control-panel');
+        if (koPanel) koPanel.style.display = 'none';
+        
+        // 创建HTML角色选择界面
+        const container = canvas.parentElement;
+        let selectDiv = document.getElementById('char-select-overlay');
+        if (!selectDiv) {
+            selectDiv = document.createElement('div');
+            selectDiv.id = 'char-select-overlay';
+            selectDiv.style.cssText = `
+                position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+                background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+                display: flex; flex-direction: column; align-items: center; justify-content: center;
+                z-index: 1000; color: white; font-family: 'Microsoft YaHei', sans-serif;
+            `;
+            container.style.position = 'relative';
+            container.appendChild(selectDiv);
+        }
+        
+        selectDiv.innerHTML = `
+            <h1 style="color:#ffd700; font-size:32px; margin:0 0 5px 0; text-shadow: 0 0 20px #ffd700;">🎮 KK的西游大乱斗</h1>
+            <p style="color:#e94560; margin:0 0 25px 0; font-size:14px;">选择你的角色，开始冒险！</p>
+            <div style="display:flex; gap:15px; flex-wrap:wrap; justify-content:center; margin-bottom:25px;">
+                ${Object.entries(CHARS).map(([key, char]) => `
+                    <div class="char-card" data-char="${key}" onclick="window.selectChar('${key}')" style="
+                        background: linear-gradient(135deg, ${char.color}22, ${char.color}44);
+                        border: 3px solid ${char.color}55; border-radius: 12px;
+                        padding: 15px 12px; width: 120px; text-align: center;
+                        cursor: pointer; transition: all 0.3s;
+                    " onmouseover="this.style.transform='scale(1.05)'; this.style.boxShadow='0 0 20px ${char.color}'"
+                       onmouseout="if(!this.classList.contains('selected')){this.style.transform='scale(1)'; this.style.boxShadow='none'}">
+                        <div style="font-size:45px; margin-bottom:8px;">${char.avatar}</div>
+                        <div style="font-size:16px; font-weight:bold; color:${char.color};">${char.name}</div>
+                        <div style="font-size:11px; color:#888; margin-top:3px;">武器: ${char.weapon}</div>
+                        <div style="font-size:10px; color:#aaa; margin-top:5px;">${char.desc}</div>
+                        <div style="font-size:10px; color:#777; margin-top:3px;">攻:${char.atk} 防:${char.def} 血:${char.hp}</div>
+                        <div style="font-size:10px; color:#666;">速度:${char.speed}</div>
+                    </div>
+                `).join('')}
+            </div>
+            <div id="selected-info" style="color:#888; height:24px; margin-bottom:15px;"></div>
+            <button id="start-btn" disabled onclick="window.confirmStartGame()" style="
+                background: #333; color: #666; border: none; padding: 12px 40px;
+                font-size: 18px; font-weight: bold; border-radius: 25px; cursor: not-allowed;
+            ">请先选择角色</button>
+            <p style="color:#444; margin-top:20px; font-size:11px;">提示：WASD/方向键移动，自动攻击范围内敌人</p>
+        `;
+    }
+    
+    // 全局函数供HTML调用
+    window.selectChar = function(charKey) {
+        selectedChar = charKey;
+        const char = CHARS[charKey];
+        playSound('select');
+        
+        // 更新卡片选中状态
+        document.querySelectorAll('.char-card').forEach(card => {
+            const key = card.dataset.char;
+            const c = CHARS[key];
+            card.classList.remove('selected');
+            card.style.transform = 'scale(1)';
+            card.style.boxShadow = 'none';
+            card.style.borderColor = c.color + '55';
+        });
+        
+        const selectedCard = document.querySelector(`.char-card[data-char="${charKey}"]`);
+        if (selectedCard) {
+            selectedCard.classList.add('selected');
+            selectedCard.style.transform = 'scale(1.08)';
+            selectedCard.style.boxShadow = `0 0 25px ${char.color}`;
+            selectedCard.style.borderColor = char.color;
+        }
+        
+        // 更新信息和按钮
+        document.getElementById('selected-info').innerHTML = 
+            `已选择: <span style="color:${char.color}; font-weight:bold;">${char.avatar} ${char.name}</span>`;
+        
+        const btn = document.getElementById('start-btn');
+        btn.disabled = false;
+        btn.style.background = 'linear-gradient(90deg, #0f3460, #e94560)';
+        btn.style.color = 'white';
+        btn.style.cursor = 'pointer';
+        btn.innerText = '🚀 启动游戏';
+    };
+    
+    window.confirmStartGame = function() {
+        if (!selectedChar) return;
+        
+        const charData = CHARS[selectedChar];
+        player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            char: selectedChar,
+            hp: charData.hp,
+            maxHp: charData.hp,
+            atk: charData.atk,
+            def: charData.def,
+            speed: charData.speed,
+            atkBuff: 1,
+            defBuff: 0,
+            atkBuffTimer: 0,
+            defBuffTimer: 0,
+            invincible: 0,
+            attackCooldown: 0,
+            chargeAttack: 0,
+            manualMode: false
+        };
+        
+        killCount = 0;
+        enemies = [];
+        effects = [];
+        
+        // 移除选择界面
+        const selectDiv = document.getElementById('char-select-overlay');
+        if (selectDiv) {
+            selectDiv.style.transition = 'opacity 0.3s';
+            selectDiv.style.opacity = '0';
+            setTimeout(() => selectDiv.remove(), 300);
+        }
+        
+        gameState = 'ready';
+        
+        // 恢复KOCore界面
+        const koOverlay = document.getElementById('ko-game-overlay');
+        if (koOverlay) koOverlay.style.display = '';
+        const koPanel = document.getElementById('ko-control-panel');
+        if (koPanel) koPanel.style.display = '';
+        
+        addEffect(canvas.width/2, canvas.height/2, `${charData.avatar} ${charData.name} 出战!`, 60);
+        playSound('buff');
+    };
+
+    function initLevel(level) {
+        if (!player) return;
+        killCount = 0;
+        enemies = [];
+        for (let i = 0; i < CONFIG.enemyCount + level; i++) spawnEnemy();
+    }
+
+    // ========== 敌人生成 ==========
+    function spawnEnemy() {
+        const type = ENEMY_TYPES[Math.floor(Math.random() * ENEMY_TYPES.length)];
+        const side = Math.floor(Math.random() * 4);
+        let x, y;
+        switch (side) {
+            case 0: x = Math.random() * canvas.width; y = -40; break;
+            case 1: x = canvas.width + 40; y = Math.random() * canvas.height; break;
+            case 2: x = Math.random() * canvas.width; y = canvas.height + 40; break;
+            case 3: x = -40; y = Math.random() * canvas.height; break;
+        }
+        enemies.push({
+            x, y,
+            avatar: type.avatar,
+            name: type.name,
+            hp: type.hp + KOCore.progress.level * 2,
+            maxHp: type.hp + KOCore.progress.level * 2,
+            atk: type.atk + KOCore.progress.level,
+            speed: type.speed,
+            attackCooldown: 0,
+            isBoss: false,
+            size: 35
+        });
+    }
+
+    function spawnBoss() {
+        const bossIdx = Math.min(KOCore.progress.level - 1, BOSS_TYPES.length - 1);
+        const boss = BOSS_TYPES[bossIdx];
+        enemies.push({
+            x: canvas.width + 60,
+            y: canvas.height / 2,
+            avatar: boss.avatar,
+            name: boss.name,
+            hp: boss.hp,
+            maxHp: boss.hp,
+            atk: boss.atk,
+            speed: boss.speed,
+            attackCooldown: 0,
+            isBoss: true,
+            size: 70
+        });
+        addEffect(canvas.width/2, canvas.height/2, `⚠️ ${boss.name} 出现!`, 80);
+    }
+
+    // ========== 技能效果 ==========
+    function triggerUltimate() {
+        screenFlash = 30;
+        screenShake = 25;
+        playSound('ultimate');
+        
+        // 金箍棒横扫特效
+        effects.push({
+            x: player.x, y: player.y,
+            type: 'circle', radius: 0, targetRadius: CONFIG.ultimateRadius,
+            color: 'rgba(255, 215, 0, 0.6)', life: 30
+        });
+        
+        // 大范围伤害
+        setTimeout(() => {
+            const damage = player.atk * player.atkBuff * 10;
+            enemies.forEach(e => {
+                e.hp -= damage;
+                addEffect(e.x, e.y, '💥', 40);
+                addParticles(e.x, e.y, '#ffd700', 10);
+            });
+            checkEnemyDeath();
+        }, 200);
+    }
+
+    function activateShield() {
+        player.invincible = 300;
+        addEffect(player.x, player.y, '🛡️ 无敌5秒!', 50);
+        playSound('buff');
+    }
+
+    // ========== 游戏主循环 ==========
+    function gameLoop() {
+        requestAnimationFrame(gameLoop);
+        
+        if (gameState === 'charSelect') {
+            // 角色选择界面由HTML渲染，这里只绘制背景
+            const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+            gradient.addColorStop(0, '#1a1a2e');
+            gradient.addColorStop(0.5, '#16213e');
+            gradient.addColorStop(1, '#0f3460');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            return;
+        }
+        
+        if (gameState === 'playing') {
+            update();
+        }
+        render();
+    }
+
+    function update() {
+        if (!player) return;
+        
+        // 玩家移动
+        let dx = 0, dy = 0;
+        
+        if (keys['w'] || keys['arrowup']) dy -= 1;
+        if (keys['s'] || keys['arrowdown']) dy += 1;
+        if (keys['a'] || keys['arrowleft']) dx -= 1;
+        if (keys['d'] || keys['arrowright']) dx += 1;
+        
+        // 鼠标控制（手工模式）
+        const mousePos = canvas.mousePos ? canvas.mousePos() : null;
+        if (player.manualMode && mousePos && dx === 0 && dy === 0) {
+            const tdx = mousePos.x - player.x;
+            const tdy = mousePos.y - player.y;
+            const dist = Math.sqrt(tdx * tdx + tdy * tdy);
+            if (dist > 20) {
+                dx = tdx / dist;
+                dy = tdy / dist;
+            }
+        }
+        
+        // 自动模式：远离敌人
+        if (!player.manualMode && dx === 0 && dy === 0 && enemies.length > 0) {
+            let nearestEnemy = null, minDist = Infinity;
+            enemies.forEach(e => {
+                const dist = Math.hypot(e.x - player.x, e.y - player.y);
+                if (dist < minDist) { minDist = dist; nearestEnemy = e; }
+            });
+            
+            if (nearestEnemy && minDist < 150) {
+                // 太近了，后退
+                dx = (player.x - nearestEnemy.x) / minDist;
+                dy = (player.y - nearestEnemy.y) / minDist;
+            } else if (nearestEnemy && minDist > 200) {
+                // 太远了，靠近
+                dx = (nearestEnemy.x - player.x) / minDist * 0.3;
+                dy = (nearestEnemy.y - player.y) / minDist * 0.3;
+            }
+        }
+        
+        // 应用移动
+        const len = Math.sqrt(dx * dx + dy * dy);
+        if (len > 0) {
+            player.x += (dx / len) * player.speed;
+            player.y += (dy / len) * player.speed;
+        }
+        
+        // 边界限制
+        player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
+        player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+        
+        // Buff计时器
+        if (player.invincible > 0) player.invincible--;
+        if (player.atkBuffTimer > 0) {
+            player.atkBuffTimer--;
+            if (player.atkBuffTimer <= 0) player.atkBuff = 1;
+        }
+        if (player.defBuffTimer > 0) {
+            player.defBuffTimer--;
+            if (player.defBuffTimer <= 0) player.defBuff = 0;
+        }
+        
+        // 自动攻击
+        if (player.attackCooldown > 0) {
+            player.attackCooldown--;
+        } else {
+            autoAttack();
+        }
+        
+        // 更新敌人
+        enemies.forEach(e => {
+            // 追踪玩家
+            const dx = player.x - e.x;
+            const dy = player.y - e.y;
+            const dist = Math.hypot(dx, dy);
+            
+            if (dist > 50) {
+                e.x += (dx / dist) * e.speed;
+                e.y += (dy / dist) * e.speed;
+            }
+            
+            // 攻击玩家
+            if (e.attackCooldown > 0) {
+                e.attackCooldown--;
+            } else if (dist < 60 && player.invincible <= 0) {
+                const damage = Math.max(1, e.atk * (1 - player.defBuff) - player.def);
+                player.hp -= damage;
+                addEffect(player.x, player.y, `-${Math.round(damage)}💔`, 35);
+                addParticles(player.x, player.y, '#ff5252', 5);
+                e.attackCooldown = 60;
+                playSound('hit');
+                
+                if (player.hp <= 0) {
+                    KOCore.pauseGameForCharge();
+                    player.hp = player.maxHp * 0.3;
+                }
+            }
+        });
+        
+        // 补充敌人
+        if (!KOCore.progress.bossActive && enemies.length < CONFIG.enemyCount) {
+            spawnEnemy();
+        }
+        
+        // 检查过关
+        if (killCount >= CONFIG.killsToWin && !KOCore.progress.bossActive) {
+            KOCore.levelComplete();
+        }
+        
+        // 更新特效
+        effects = effects.filter(e => {
+            if (e.type === 'circle' && e.targetRadius) {
+                e.radius += (e.targetRadius - e.radius) * 0.15;
+            }
+            if (e.vy !== undefined) e.y += e.vy;
+            return --e.life > 0;
+        });
+        
+        particles = particles.filter(p => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.15;
+            return --p.life > 0;
+        });
+    }
+
+    function autoAttack() {
+        if (!player || enemies.length === 0) return;
+        
+        // 找最近的敌人
+        let nearest = null, minDist = Infinity;
+        enemies.forEach(e => {
+            const dist = Math.hypot(e.x - player.x, e.y - player.y);
+            if (dist < minDist) { minDist = dist; nearest = e; }
+        });
+        
+        if (nearest && minDist < CONFIG.autoAttackRange) {
+            // 攻击！
+            let damage = player.atk * player.atkBuff;
+            if (player.chargeAttack > 0) {
+                damage *= 3;
+                player.chargeAttack--;
+                addEffect(player.x, player.y, '⚡超级攻击!', 30);
+            }
+            
+            nearest.hp -= damage;
+            addEffect(nearest.x, nearest.y - 20, `-${Math.round(damage)}`, 25);
+            
+            // 攻击特效
+            const charData = CHARS[player.char];
+            effects.push({
+                x: (player.x + nearest.x) / 2,
+                y: (player.y + nearest.y) / 2,
+                text: charData.weapon,
+                life: 15, size: 30
+            });
+            addParticles(nearest.x, nearest.y, charData.color, 3);
+            
+            player.attackCooldown = CONFIG.autoAttackCooldown;
+            playSound('attack');
+            
+            checkEnemyDeath();
+        }
+    }
+
+    function checkEnemyDeath() {
+        enemies = enemies.filter(e => {
+            if (e.hp <= 0) {
+                addEffect(e.x, e.y, '💥', 50);
+                addParticles(e.x, e.y, '#ff6b6b', 12);
+                killCount++;
+                playSound('kill');
+                
+                if (e.isBoss) {
+                    KOCore.levelComplete();
+                    addEffect(canvas.width/2, canvas.height/2, '🎉 Boss击败!', 80);
+                }
+                return false;
+            }
+            return true;
+        });
+    }
+
+    function addEffect(x, y, text, life) {
+        effects.push({ x, y, text, life, startLife: life, vy: -0.5, size: 20 });
+    }
+
+    function addParticles(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 2 + Math.random() * 4;
+            particles.push({
+                x, y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed - 2,
+                color,
+                life: 20 + Math.random() * 15
+            });
+        }
+    }
+
+    // ========== 渲染 ==========
+    function render() {
+        // 震动效果
+        ctx.save();
+        if (screenShake > 0) {
+            ctx.translate(
+                (Math.random() - 0.5) * screenShake,
+                (Math.random() - 0.5) * screenShake
+            );
+            screenShake--;
+        }
+        
+        // 背景
+        const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, '#2d1b4e');
+        gradient.addColorStop(1, '#1a0a2e');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // 地面
+        ctx.fillStyle = '#3d2a1a';
+        ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
+        ctx.fillStyle = '#2a1a10';
+        ctx.fillRect(0, canvas.height - 50, canvas.width, 5);
+        
+        // 闪光效果
+        if (screenFlash > 0) {
+            ctx.fillStyle = `rgba(255, 215, 0, ${screenFlash / 30 * 0.5})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            screenFlash--;
+        }
+        
+        // 圆形特效
+        effects.filter(e => e.type === 'circle').forEach(e => {
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+            ctx.fillStyle = e.color;
+            ctx.globalAlpha = e.life / 30;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        });
+        
+        // 敌人
+        enemies.forEach(e => {
+            ctx.font = `${e.size}px serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(e.avatar, e.x, e.y);
+            
+            // 影子
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.beginPath();
+            ctx.ellipse(e.x, e.y + e.size/2, e.size/2.5, e.size/8, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 血条
+            const barWidth = e.size * 1.2;
+            ctx.fillStyle = '#333';
+            ctx.fillRect(e.x - barWidth/2, e.y - e.size/2 - 12, barWidth, 6);
+            ctx.fillStyle = e.isBoss ? '#ff4757' : '#e74c3c';
+            ctx.fillRect(e.x - barWidth/2, e.y - e.size/2 - 12, barWidth * (e.hp / e.maxHp), 6);
+            
+            // Boss名称
+            if (e.isBoss) {
+                ctx.fillStyle = '#ff4757';
+                ctx.font = 'bold 14px Microsoft YaHei, sans-serif';
+                ctx.fillText(e.name, e.x, e.y - e.size/2 - 25);
+            }
+        });
+        
+        // 玩家
+        if (player) {
+            const charData = CHARS[player.char];
+            
+            // 无敌闪烁
+            if (player.invincible > 0 && Math.floor(player.invincible / 5) % 2 === 0) {
+                ctx.globalAlpha = 0.5;
+            }
+            
+            // 角色
+            ctx.font = '50px serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(charData.avatar, player.x, player.y);
+            
+            // 影子
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.beginPath();
+            ctx.ellipse(player.x, player.y + 25, 20, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 无敌光环
+            if (player.invincible > 0) {
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, 35, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(0, 230, 118, ${0.5 + Math.sin(Date.now() / 100) * 0.3})`;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+            
+            // 充能攻击指示
+            if (player.chargeAttack > 0) {
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, 30, 0, Math.PI * 2);
+                ctx.strokeStyle = '#ffd700';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+        
+        // 粒子
+        particles.forEach(p => {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life / 35;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        });
+        
+        // 文字特效
+        effects.filter(e => e.text).forEach(e => {
+            ctx.font = `bold ${e.size || 20}px Microsoft YaHei, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = `rgba(255, 255, 255, ${e.life / e.startLife})`;
+            ctx.fillText(e.text, e.x, e.y);
+        });
+        
+        // HUD
+        if (player) {
+            drawHUD();
+        }
+        
+        ctx.restore();
+    }
+
+    function drawHUD() {
+        const charData = CHARS[player.char];
+        
+        // 血条
+        const hpWidth = 150;
+        const hpX = 20;
+        const hpY = 20;
+        
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(hpX - 2, hpY - 2, hpWidth + 4, 18);
+        ctx.fillStyle = '#333';
+        ctx.fillRect(hpX, hpY, hpWidth, 14);
+        
+        const hpPercent = player.hp / player.maxHp;
+        ctx.fillStyle = hpPercent > 0.5 ? '#2ecc71' : hpPercent > 0.25 ? '#f39c12' : '#e74c3c';
+        ctx.fillRect(hpX, hpY, hpWidth * hpPercent, 14);
+        
+        ctx.fillStyle = 'white';
+        ctx.font = 'bold 11px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${Math.round(player.hp)}/${player.maxHp}`, hpX + hpWidth/2, hpY + 11);
+        
+        // 角色信息
+        ctx.textAlign = 'left';
+        ctx.fillStyle = charData.color;
+        ctx.font = 'bold 14px Microsoft YaHei, sans-serif';
+        ctx.fillText(`${charData.avatar} ${charData.name}`, hpX, hpY + 35);
+        
+        // 击杀数
+        ctx.fillStyle = '#ffd700';
+        ctx.fillText(`击杀: ${killCount}/${CONFIG.killsToWin}`, hpX, hpY + 55);
+        
+        // Buff状态
+        let buffY = hpY + 75;
+        if (player.atkBuffTimer > 0) {
+            ctx.fillStyle = '#ff9800';
+            ctx.fillText(`⚔️攻击x2 (${Math.ceil(player.atkBuffTimer/60)}s)`, hpX, buffY);
+            buffY += 18;
+        }
+        if (player.defBuffTimer > 0) {
+            ctx.fillStyle = '#4ecdc4';
+            ctx.fillText(`🛡️防御+50% (${Math.ceil(player.defBuffTimer/60)}s)`, hpX, buffY);
+            buffY += 18;
+        }
+        if (player.invincible > 0) {
+            ctx.fillStyle = '#00e676';
+            ctx.fillText(`✨无敌 (${Math.ceil(player.invincible/60)}s)`, hpX, buffY);
+        }
+        
+        // 操作提示
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText('WASD/方向键移动 | 自动攻击 | 答题充能', canvas.width - 20, canvas.height - 20);
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+    }
+</script>
+</body>
+</html>

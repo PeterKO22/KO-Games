@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>欧文的变形机甲坦克</title>
+    <script src="../common/ko_core.js"></script>
+</head>
+<body>
+<script>
+    // --- Tank Game Logic ---
+    let canvas, ctx;
+    let gameState = 'idle';
+    let player, enemies = [], bullets = [], walls = [], explosions = [];
+    
+    // Config
+    const GAME_WIDTH = 800;
+    const GAME_HEIGHT = 600;
+
+    // Shapes
+    function drawTankBody(x, y, size, color, isMecha) {
+        ctx.fillStyle = color;
+        if(isMecha) {
+            ctx.fillRect(x-size/2, y-size/2, size, size);
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(x-size/2-5, y-size/2, 5, 10);
+            ctx.fillRect(x+size/2, y-size/2, 5, 10);
+        } else {
+            ctx.fillRect(x-size/2+4, y-size/2+2, size-8, size-4);
+            ctx.fillStyle = '#333';
+            ctx.fillRect(x-size/2, y-size/2, 4, size);
+            ctx.fillRect(x+size/2-4, y-size/2, 4, size);
+        }
+    }
+    function drawTurret(x, y, angle, isMecha) {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+        ctx.fillStyle = isMecha ? '#e040fb' : '#ccc';
+        ctx.fillRect(-3, -20, 6, 20); ctx.beginPath(); ctx.arc(0,0, 6, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+    }
+
+    // Icons (SVG Strings)
+    const ICON_MECHA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a2 2 0 0 1 2 2v2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4v4h2a2 2 0 0 1 2 2v2H6v-2a2 2 0 0 1 2-2h2v-4H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h4V4a2 2 0 0 1 2-2z" fill="#ffd700" stroke="none"/></svg>`;
+    const ICON_NUKE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2 5h5l-4 4 2 6-5-3-5 3 2-6-4-4h5z" fill="#ff5722" stroke="none"/></svg>`;
+
+    // Core Integration
+    KOCore.init({
+        boosts: [
+            // 必杀技：高能量消耗，强力效果
+            { id: 'nuke', name: '全屏清空', cost: 15, icon: ICON_NUKE, type: 'ultimate', desc: '消灭全屏敌人' },
+            // 专属增益：中等能量消耗，增强效果
+            { id: 'mecha', name: '机甲变身', cost: 5, icon: ICON_MECHA, type: 'exclusive', desc: '变身10秒' }
+        ],
+        onInit: (container) => {
+            canvas = document.createElement('canvas');
+            container.appendChild(canvas);
+            ctx = canvas.getContext('2d');
+            
+            const resize = () => {
+                canvas.width = container.clientWidth;
+                canvas.height = container.clientHeight;
+            };
+            window.onresize = resize;
+            resize();
+            
+            initWorld(1); 
+            renderLoop();
+        },
+        onStart: () => { gameState = 'playing'; spawnEnemy(); },
+        onPause: () => { gameState = 'paused'; },
+        onResume: () => { gameState = 'playing'; },
+        onBossWarning: () => {
+            enemies = [];
+            spawnBoss();
+        },
+        onLevelStart: (lvl) => {
+            initWorld(lvl);
+            gameState = 'playing';
+            spawnEnemy();
+        },
+        // === 专属技能触发 ===
+        onBoostTrigger: (id) => {
+            if(id === 'mecha') activateMecha();
+            if(id === 'nuke') fireNuke();
+        },
+        
+        // === 手工接管模式 ===
+        onManualStart: () => { 
+            player.manualMode = true;
+            console.log('Manual mode activated');
+        },
+        onManualEnd: () => { 
+            player.manualMode = false;
+            console.log('Manual mode ended');
+        },
+        
+        // === 通用增益：生命恢复 ===
+        onBuffHeal: (amt) => { 
+            if(player) {
+                player.hp = Math.min(player.maxHp, player.hp + amt); 
+                explosions.push({x:player.x, y:player.y, r:1, maxR:30, color:'#00e676'});
+            }
+        },
+        
+        // === 通用增益：攻击增强 ===
+        onBuffAtk: (multiplier, duration) => { 
+            if(player) {
+                player.atkBuff = duration * 60; // 转换为帧数
+                player.atkMultiplier = multiplier || 1.5;
+                explosions.push({x:player.x, y:player.y, r:1, maxR:40, color:'#ff9800'});
+            }
+        },
+        
+        // === 通用增益：防御增强 ===
+        onBuffDef: (multiplier, duration) => {
+            if(player) {
+                player.defBuff = duration * 60; // 转换为帧数
+                player.defMultiplier = multiplier || 0.7;
+                explosions.push({x:player.x, y:player.y, r:1, maxR:40, color:'#2196f3'});
+            }
+        },
+        
+        onAnswerCorrect: () => { if(player && player.hp < player.maxHp) player.hp += 0.5; } 
+    });
+
+    function initWorld(level) {
+        player = { 
+            x: 100, y: 100, angle: 0, 
+            hp: 10, maxHp: 10 + (level*2), 
+            isMecha: false, timer: 0, 
+            atkBuff: 0, atkMultiplier: 1,      // 攻击增强
+            defBuff: 0, defMultiplier: 1,      // 防御增强
+            manualMode: false                   // 手工接管
+        };
+        walls = [];
+        
+        const cols = 5; 
+        const rows = 4;
+        const cellW = canvas.width / cols;
+        const cellH = canvas.height / rows;
+        
+        for(let c=0; c<cols; c++) {
+            for(let r=0; r<rows; r++) {
+                if (c===0 && r===0) continue;
+                if (Math.random() > 0.6) {
+                    const wx = c * cellW + Math.random() * (cellW - 50) + 20;
+                    const wy = r * cellH + Math.random() * (cellH - 50) + 20;
+                    walls.push({ x: wx, y: wy, w: 40, h: 40, type: 'brick' });
+                }
+            }
+        }
+        enemies = [];
+        bullets = [];
+    }
+
+    function spawnBoss() {
+        enemies.push({
+            x: canvas.width/2, y: canvas.height/2,
+            angle: 0, hp: 50 + (KOCore.progress.level * 20), maxHp: 50,
+            isBoss: true, size: 60, cooldown: 0
+        });
+    }
+
+    function spawnEnemy() {
+        if(enemies.length < 4 + KOCore.progress.level) {
+            let ex, ey, dist;
+            do {
+                ex = Math.random() * canvas.width;
+                ey = Math.random() * canvas.height;
+                dist = Math.hypot(ex - player.x, ey - player.y);
+            } while(dist < 200);
+
+            enemies.push({
+                x: ex, y: ey,
+                angle: 0, hp: 3 + KOCore.progress.level,
+                isBoss: false, size: 30, cooldown: 0
+            });
+        }
+    }
+
+    function activateMecha() {
+        player.isMecha = true;
+        player.timer = 600; 
+        explosions.push({x:player.x, y:player.y, r:1, maxR:50, color:'gold'});
+    }
+
+    function fireNuke() {
+        enemies.forEach(e => {
+            explosions.push({x:e.x, y:e.y, r:1, maxR:40, color:'orange'});
+            e.hp -= 10;
+        });
+        enemies = enemies.filter(e => e.hp > 0);
+        if(KOCore.progress.bossActive && enemies.length === 0) {
+            KOCore.levelComplete();
+        }
+    }
+
+    function renderLoop() {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0,0, canvas.width, canvas.height);
+
+        walls.forEach(w => {
+            ctx.fillStyle = '#8d6e63';
+            ctx.fillRect(w.x, w.y, w.w, w.h);
+            ctx.fillStyle = '#5d4037';
+            ctx.fillRect(w.x+5, w.y+5, w.w-10, w.h-10);
+        });
+
+        if(gameState === 'playing') updateLogic();
+
+        // 根据增益状态改变颜色
+        let pColor = player.isMecha ? '#ffd700' : '#42a5f5';
+        if(player.atkBuff > 0) pColor = '#ff5252';      // 攻击增强 - 红色
+        if(player.defBuff > 0) pColor = '#2196f3';      // 防御增强 - 蓝色
+        if(player.atkBuff > 0 && player.defBuff > 0) pColor = '#e040fb'; // 双重增益 - 紫色
+        
+        drawTankBody(player.x, player.y, player.isMecha?40:30, pColor, player.isMecha);
+        drawTurret(player.x, player.y, player.angle, player.isMecha);
+        
+        // 防御增强时显示护盾效果
+        if(player.defBuff > 0) {
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, 25, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(33,150,243,0.5)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+        }
+
+        enemies.forEach(e => {
+            drawTankBody(e.x, e.y, e.size, e.isBoss?'#e91e63':'#ef5350', false);
+            drawTurret(e.x, e.y, e.angle, false);
+            if(e.isBoss) {
+                ctx.fillStyle = 'red';
+                ctx.fillRect(e.x-30, e.y-40, 60, 5);
+                ctx.fillStyle = '#00e676';
+                ctx.fillRect(e.x-30, e.y-40, 60 * (e.hp/e.maxHp), 5);
+            }
+        });
+
+        ctx.fillStyle = '#fff';
+        bullets.forEach(b => {
+            ctx.beginPath(); ctx.arc(b.x, b.y, b.isNuke?6:3, 0, Math.PI*2); ctx.fill();
+        });
+
+        explosions.forEach(e => {
+            ctx.globalAlpha = 1 - (e.r / e.maxR);
+            ctx.fillStyle = e.color;
+            ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI*2); ctx.fill();
+            ctx.globalAlpha = 1;
+            e.r += 2;
+        });
+        explosions = explosions.filter(e => e.r < e.maxR);
+
+        ctx.fillStyle = 'white';
+        ctx.font = '16px monospace';
+        ctx.fillText(`HP: ${Math.floor(player.hp)} / ${player.maxHp}`, 10, 20);
+        
+        requestAnimationFrame(renderLoop);
+    }
+
+    function updateLogic() {
+        // 增益效果倒计时
+        if(player.isMecha) { player.timer--; if(player.timer<=0) player.isMecha=false; }
+        if(player.atkBuff > 0) { player.atkBuff--; if(player.atkBuff <= 0) player.atkMultiplier = 1; }
+        if(player.defBuff > 0) { player.defBuff--; if(player.defBuff <= 0) player.defMultiplier = 1; }
+
+        let target = enemies[0]; 
+        if(target) {
+            let dx = target.x - player.x;
+            let dy = target.y - player.y;
+            let dist = Math.hypot(dx, dy);
+            let targetAngle = Math.atan2(dy, dx) + Math.PI/2;
+            
+            player.angle = targetAngle;
+            let moveSpeed = player.isMecha ? 2.5 : 1.5;
+            
+            let keepDist = 150;
+            if(dist > keepDist) {
+                let mx = Math.sin(player.angle) * moveSpeed;
+                let my = -Math.cos(player.angle) * moveSpeed;
+                if(!checkWall(player.x+mx, player.y+my)) {
+                    player.x += mx; player.y += my;
+                }
+            }
+            
+            if(Math.random() < (player.isMecha?0.1:0.05)) {
+                let dmg = player.isMecha ? 3 : 1;
+                // 应用攻击增强
+                dmg *= player.atkMultiplier;
+                bullets.push({x:player.x, y:player.y, vx:Math.sin(player.angle)*5, vy:-Math.cos(player.angle)*5, owner:'p', dmg: dmg});
+            }
+        }
+
+        enemies.forEach(e => {
+            let dx = player.x - e.x;
+            let dy = player.y - e.y;
+            e.angle = Math.atan2(dy, dx) + Math.PI/2;
+            let speed = e.isBoss ? 0.5 : 1;
+            
+            let mx = Math.sin(e.angle) * speed;
+            let my = -Math.cos(e.angle) * speed;
+            
+            if(!checkWall(e.x+mx, e.y+my) && Math.hypot(dx,dy) > 80) {
+                e.x += mx; e.y += my;
+            }
+            
+            if(Math.random() < (e.isBoss?0.05:0.02)) {
+                bullets.push({x:e.x, y:e.y, vx:Math.sin(e.angle)*4, vy:-Math.cos(e.angle)*4, owner:'e', dmg: 1});
+            }
+        });
+
+        bullets.forEach(b => {
+            b.x += b.vx; b.y += b.vy;
+            
+            if(checkWall(b.x, b.y)) {
+                b.dead = true;
+                explosions.push({x:b.x, y:b.y, r:1, maxR:10, color:'#aaa'});
+            }
+
+            if(b.owner === 'p') {
+                enemies.forEach(e => {
+                    if(Math.hypot(b.x-e.x, b.y-e.y) < e.size/2) {
+                        e.hp -= b.dmg;
+                        b.dead = true;
+                        explosions.push({x:e.x, y:e.y, r:1, maxR:20, color:'orange'});
+                    }
+                });
+            } else {
+                if(Math.hypot(b.x-player.x, b.y-player.y) < 15) {
+                    // 应用防御减伤
+                    const actualDamage = b.dmg * player.defMultiplier;
+                    player.hp -= actualDamage;
+                    b.dead = true;
+                    const hitColor = player.defBuff > 0 ? '#2196f3' : 'red'; // 防御状态下显示蓝色
+                    explosions.push({x:player.x, y:player.y, r:1, maxR:20, color:hitColor});
+                }
+            }
+        });
+        
+        bullets = bullets.filter(b => !b.dead && b.x>0 && b.x<canvas.width && b.y>0 && b.y<canvas.height);
+        enemies = enemies.filter(e => {
+            if(e.hp <= 0) {
+                if(e.isBoss) KOCore.levelComplete();
+                return false;
+            }
+            return true;
+        });
+
+        if(player.hp <= 0) {
+            gameState = 'idle';
+            ctx.fillStyle = 'white'; ctx.font = '40px monospace';
+            ctx.fillText("GAME OVER", canvas.width/2-100, canvas.height/2);
+            setTimeout(() => KOCore.restartLevel(), 2000);
+        } else {
+            if (!KOCore.progress.bossActive && Math.random() < 0.01) spawnEnemy();
+        }
+    }
+
+    function checkWall(x, y) {
+        return walls.some(w => x > w.x && x < w.x+w.w && y > w.y && y < w.y+w.h);
+    }
+
+</script>
+</body>
+</html>

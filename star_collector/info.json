@@ -1,0 +1,9 @@
+{
+    "id": "star_collector",
+    "title": "星星收集者",
+    "description": "操控精灵在星空中自由飞行，收集星星，躲避并击退怪物！支持键盘和鼠标控制。",
+    "tags": ["动作", "收集", "冒险"],
+    "author": "KO Team",
+    "entry": "star_collector_game.html",
+    "date": "2025-11-30"
+}

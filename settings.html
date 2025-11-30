@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>家长控制中心 - KO Games</title>
+    <link rel="stylesheet" href="common/ko_core.css">
+    <script src="common/ko_core.js"></script>
+    <style>
+        body { background: #0f0f1a; color: white; font-family: 'Segoe UI', sans-serif; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: #1a1a2e; padding: 30px; border-radius: 15px; }
+        h1 { color: #e94560; margin-bottom: 20px; border-bottom: 1px solid #333; padding-bottom: 10px; }
+        
+        .section { margin-bottom: 30px; }
+        .section-title { font-size: 18px; font-weight: bold; margin-bottom: 15px; color: #00e676; }
+        
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+        
+        label { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.05); padding: 10px; border-radius: 5px; cursor: pointer; transition:0.2s; }
+        label:hover { background: rgba(255,255,255,0.1); }
+        input[type="checkbox"] { accent-color: #e94560; width:18px; height:18px; }
+        
+        .btn-save {
+            width: 100%; padding: 15px; background: #00e676; color: #000; border: none;
+            font-size: 18px; font-weight: bold; border-radius: 8px; cursor: pointer; margin-top: 20px;
+        }
+        .btn-back {
+            background: none; border: 1px solid #666; color: #aaa; padding: 5px 15px;
+            border-radius: 20px; text-decoration: none; font-size: 14px; float: right;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <a href="index.html" class="btn-back">🔙 返回大厅</a>
+    <h1>🛡️ 家长控制中心</h1>
+    <p style="color:#aaa; margin-bottom:20px;">设置孩子可以玩的游戏类型和题目内容。</p>
+
+    <div class="section">
+        <div class="section-title">📚 题目类型 (多选)</div>
+        <div class="grid" id="type-grid">
+            <!-- Filled by JS -->
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">🎮 允许的游戏 (多选)</div>
+        <div class="grid" id="game-grid">
+             <!-- Filled by JS -->
+        </div>
+    </div>
+
+    <button class="btn-save" onclick="saveSettings()">💾 保存设置</button>
+</div>
+
+<script>
+    // Games List - 与实际存在的游戏保持同步
+    const GAMES = [
+        { id: 'tank', name: '欧文的变形机甲坦克' },
+        { id: 'deep_blue', name: '深蓝海战' },
+        { id: 'star_guardian', name: '星际守护者' },
+        { id: 'star_collector', name: '星星收集者' },
+        { id: 'math_journey', name: 'KK的西游大乱斗' }
+    ];
+
+    window.onload = function() {
+        KOCore.loadUser();
+        renderUI();
+        loadCurrentSettings();
+    };
+
+    function renderUI() {
+        // Types
+        const typeGrid = document.getElementById('type-grid');
+        Object.keys(KOCore.TYPE_LABELS).forEach(key => {
+            const label = KOCore.TYPE_LABELS[key];
+            typeGrid.innerHTML += `
+                <label>
+                    <input type="checkbox" name="type" value="${key}">
+                    ${label}
+                </label>
+            `;
+        });
+
+        // Games
+        const gameGrid = document.getElementById('game-grid');
+        gameGrid.innerHTML = `
+            <label style="grid-column: 1 / -1; background:#0f3460;">
+                <input type="checkbox" name="game" value="all" onchange="toggleAllGames(this)">
+                🌟 全部游戏 (All Games)
+            </label>
+        `;
+        GAMES.forEach(g => {
+            gameGrid.innerHTML += `
+                <label>
+                    <input type="checkbox" name="game" value="${g.id}">
+                    ${g.name}
+                </label>
+            `;
+        });
+    }
+
+    function toggleAllGames(source) {
+        const checkboxes = document.querySelectorAll('input[name="game"]');
+        checkboxes.forEach(cb => {
+            if(cb !== source) cb.checked = source.checked;
+        });
+    }
+
+    function loadCurrentSettings() {
+        const settings = KOCore.parentSettings || { games: ['all'], types: ['math.calc'] };
+        
+        // Types
+        if (settings.types) {
+            settings.types.forEach(t => {
+                const cb = document.querySelector(`input[name="type"][value="${t}"]`);
+                if(cb) cb.checked = true;
+            });
+        }
+
+        // Games
+        if (settings.games) {
+            if(settings.games.includes('all')) {
+                document.querySelector('input[name="game"][value="all"]').checked = true;
+                document.querySelectorAll('input[name="game"]').forEach(cb => cb.checked = true);
+            } else {
+                settings.games.forEach(g => {
+                    const cb = document.querySelector(`input[name="game"][value="${g}"]`);
+                    if(cb) cb.checked = true;
+                });
+            }
+        }
+    }
+
+    function saveSettings() {
+        const selectedTypes = Array.from(document.querySelectorAll('input[name="type"]:checked')).map(cb => cb.value);
+        const selectedGames = Array.from(document.querySelectorAll('input[name="game"]:checked')).map(cb => cb.value);
+
+        // Logic for 'all' games
+        let finalGames = selectedGames;
+        if(document.querySelector('input[name="game"][value="all"]').checked) {
+             finalGames = ['all'];
+        } else {
+             finalGames = finalGames.filter(g => g !== 'all');
+        }
+
+        const newSettings = {
+            types: selectedTypes,
+            games: finalGames
+        };
+
+        localStorage.setItem('ko_parent_settings', JSON.stringify(newSettings));
+        alert('设置已保存！');
+        window.location.href = 'index.html';
+    }
+</script>
+
+</body>
+</html>

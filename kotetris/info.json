@@ -1,0 +1,9 @@
+{
+  "id": "kotetris",
+  "title": "KO Tetris",
+  "description": "俄罗斯方块的KO版本，自动选择方块位置，答题可释放技能影响游戏进程",
+  "tags": ["俄罗斯方块", "教育游戏", "答题助威"],
+  "author": "AITE",
+  "entry": "kotetris_game.html",
+  "date": "2025-11-30"
+}

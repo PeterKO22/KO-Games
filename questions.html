@@ -359,7 +359,7 @@
         document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
         // 如果传入了事件对象，使用它；否则通过查找包含 tab 文本的元素来设置
         if (event && event.target) {
-            event.target.classList.add('active');
+        event.target.classList.add('active');
         } else {
             // 通过查找包含对应文本的 tab 元素来设置 active
             const tabs = document.querySelectorAll('.tab');

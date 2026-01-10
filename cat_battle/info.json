@@ -1,0 +1,9 @@
+{
+    "id": "cat_battle",
+    "title": "猫猫大作战",
+    "description": "选择火猫或水猫，召唤猫猫军团，击败怪物和Boss！通过答题积攒能量，释放技能，战胜所有敌人！",
+    "tags": ["射击", "动作", "策略", "猫猫"],
+    "author": "AI Generated",
+    "entry": "cat_battle_game.html",
+    "date": "2025-01-27"
+}

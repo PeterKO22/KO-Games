@@ -313,7 +313,7 @@
         <div class="game-grid" id="game-grid">
             <!-- Games will be loaded dynamically from API -->
         </div>
-        
+            
         <!-- Fallback static games (API加载失败时的备用) -->
         <div class="game-grid" id="static-game-grid" style="display:none;">
         <div class="game-card" data-tags="射击,动作,机甲">
@@ -373,6 +373,54 @@
                     <span class="tag">西游记</span><span class="tag">动作</span><span class="tag">益智</span>
                 </div>
                 <a href="math_journey/math_journey_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="益智,经典,俄罗斯方块">
+            <img src="kotetris/thumbnail.svg" alt="KO俄罗斯方块" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">KO俄罗斯方块</div>
+                <div class="card-desc">自动选择最佳位置放置方块，答题获得能量释放技能：减速、清行、全屏清空。支持手工接管！</div>
+                <div class="card-tags">
+                    <span class="tag">益智</span><span class="tag">经典</span><span class="tag">俄罗斯方块</span>
+                </div>
+                <a href="kotetris/kotetris_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="射击,动作,策略,猫猫">
+            <img src="cat_battle/thumbnail.svg" alt="猫猫大作战" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">猫猫大作战</div>
+                <div class="card-desc">选择火猫或水猫，召唤猫猫军团，击败怪物和Boss！通过答题积攒能量，释放技能，战胜所有敌人！</div>
+                <div class="card-tags">
+                    <span class="tag">射击</span><span class="tag">动作</span><span class="tag">策略</span><span class="tag">猫猫</span>
+                </div>
+                <a href="cat_battle/cat_battle_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="射击,动作,策略,龙">
+            <img src="dragon_battle/thumbnail.svg" alt="龙龙大作战" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">龙龙大作战</div>
+                <div class="card-desc">选择你的龙，在天空中与怪物战斗！通过答题积攒能量，释放技能，战胜所有敌人！</div>
+                <div class="card-tags">
+                    <span class="tag">射击</span><span class="tag">动作</span><span class="tag">策略</span><span class="tag">龙</span>
+                </div>
+                <a href="dragon_battle/dragon_battle_game.html" class="play-btn">立即开始</a>
+            </div>
+        </div>
+        
+        <div class="game-card" data-tags="策略,射击,国际象棋,破甲">
+            <img src="wizard_chess/thumbnail.svg" alt="巫师棋战" class="card-thumb">
+            <div class="card-content">
+                <div class="card-title">巫师棋战</div>
+                <div class="card-desc">融合国际象棋元素的策略射击游戏。指挥巫师棋子通过答题充能，释放技能击败怪兽和BOSS！</div>
+                <div class="card-tags">
+                    <span class="tag">策略</span><span class="tag">射击</span><span class="tag">国际象棋</span><span class="tag">破甲</span>
+                </div>
+                <a href="wizard_chess/wizard_chess_game.html" class="play-btn">立即开始</a>
             </div>
         </div>
         
@@ -559,8 +607,14 @@
                 const staticGrid = document.getElementById('static-game-grid');
                 const grid = document.getElementById('game-grid');
                 if (staticGrid && grid) {
-                    grid.innerHTML = staticGrid.innerHTML;
+                    // Copy static games to main grid
+                    const staticContent = staticGrid.innerHTML;
+                    grid.innerHTML = staticContent;
                     staticGrid.style.display = 'none';
+                    console.log('Using static game list as fallback');
+                } else {
+                    // If no static grid, show error message
+                    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:#e94560;padding:40px;">无法加载游戏列表，请检查服务器是否运行</div>';
                 }
             }
         }

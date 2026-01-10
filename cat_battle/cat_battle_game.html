@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <title>猫猫大作战</title>
+    <script src="../common/ko_core.js"></script>
+    <style>
+        .cat-select {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.95);
+            padding: 30px;
+            border-radius: 15px;
+            z-index: 1000;
+            text-align: center;
+            pointer-events: auto;
+        }
+
+        /* 确保选择界面只在canvas区域内 */
+        #ko-game-canvas-area .cat-select {
+            z-index: 1000;
+        }
+
+        .cat-option {
+            display: inline-block;
+            margin: 20px;
+            padding: 20px;
+            border: 3px solid #fff;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .cat-option:hover {
+            border-color: #ffd700;
+            transform: scale(1.1);
+        }
+
+        .cat-option.selected {
+            border-color: #00e676;
+            background: rgba(0, 230, 118, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+    <script>
+        // --- Cat Battle Game Logic ---
+        let canvas, ctx;
+        let gameState = 'selecting'; // selecting, playing, paused
+        let player, enemies = [], bullets = [], explosions = [], cats = [], superCats = [];
+        let selectedCatType = null;
+        let renderLoopRunning = false;
+        let lives = 10; // 每人10条命
+        let goldShield = 0; // 黄金护盾次数
+        let bossBuffTimer = 0; // Boss buff计时器
+        let bossDisappearTimer = 0; // Boss消失计时器
+        let bossRespawnTimer = 0; // Boss重生计时器
+
+        // 猫的类型配置
+        const CAT_TYPES = {
+            fire: {
+                name: '火猫',
+                hp: 100,
+                maxHp: 100,
+                speed: 5,
+                fireballCost: 50,
+                fireballDamage: 5,
+                color: '#ff5722',
+                bulletColor: '#ff6b6b'
+            },
+            water: {
+                name: '水猫',
+                hp: 100,
+                maxHp: 100,
+                speed: 5,
+                waterballCost: 50,
+                waterballDamage: 5,
+                color: '#2196f3',
+                bulletColor: '#42a5f5'
+            }
+        };
+
+        // 技能图标
+        const ICON_FIREBALL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" fill="#ff5722"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff"/></svg>`;
+        const ICON_WATERBALL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" fill="#2196f3"/><path d="M12 6v12M6 12h12" stroke="#fff"/></svg>`;
+        const ICON_SUMMON_20 = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="3" fill="#ffd700"/><circle cx="16" cy="8" r="3" fill="#ffd700"/><circle cx="8" cy="16" r="3" fill="#ffd700"/><circle cx="16" cy="16" r="3" fill="#ffd700"/></svg>`;
+        const ICON_SUMMON_80 = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2" fill="#ffd700"/><circle cx="12" cy="6" r="2" fill="#ffd700"/><circle cx="18" cy="6" r="2" fill="#ffd700"/><circle cx="6" cy="12" r="2" fill="#ffd700"/><circle cx="12" cy="12" r="2" fill="#ffd700"/><circle cx="18" cy="12" r="2" fill="#ffd700"/><circle cx="6" cy="18" r="2" fill="#ffd700"/><circle cx="12" cy="18" r="2" fill="#ffd700"/><circle cx="18" cy="18" r="2" fill="#ffd700"/></svg>`;
+        const ICON_SUMMON_40 = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="3" fill="#2196f3"/><circle cx="16" cy="8" r="3" fill="#2196f3"/><circle cx="8" cy="16" r="3" fill="#2196f3"/><circle cx="16" cy="16" r="3" fill="#2196f3"/></svg>`;
+        const ICON_SUPER_CATS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" fill="#9c27b0"/><path d="M12 2v20M2 12h20" stroke="#fff"/></svg>`;
+
+        // Core Integration
+        // Core Integration
+        KOCore.init({
+            boosts: [
+                // 必杀技（根据选择的猫类型动态添加）
+                // 专属增益
+                {
+                    id: 'summon_20', name: '召唤20只猫', cost: 20, icon: ICON_SUMMON_20, type: 'exclusive', desc: '召唤20只猫协助战斗',
+                    handler: () => summonCats(20, false)
+                },
+                {
+                    id: 'summon_80', name: '召唤80只猫', cost: 30, icon: ICON_SUMMON_80, type: 'exclusive', desc: '召唤80只猫协助战斗',
+                    handler: () => summonCats(80, false)
+                },
+                {
+                    id: 'summon_40', name: '召唤40只猫（水猫专属）', cost: 20, icon: ICON_SUMMON_40, type: 'exclusive', desc: '召唤40只会游泳的猫',
+                    handler: () => {
+                        if (selectedCatType === 'water') {
+                            summonCats(40, true);
+                        } else {
+                            KOCore.showBuffEffect('❌ 水猫专属');
+                            KOCore.energy += 20; // Refund
+                            KOCore.updateEnergyUI();
+                        }
+                    }
+                },
+                {
+                    id: 'super_cats', name: '召唤超级猫', cost: 15, icon: ICON_SUPER_CATS, type: 'exclusive', desc: '召唤三只超级猫',
+                    handler: () => summonSuperCats()
+                }
+            ],
+            onInit: (container) => {
+                if (!canvas) {
+                    canvas = document.createElement('canvas');
+                    container.appendChild(canvas);
+                    ctx = canvas.getContext('2d');
+
+                    const resize = () => {
+                        canvas.width = container.clientWidth;
+                        canvas.height = container.clientHeight;
+                    };
+                    window.onresize = resize;
+                    resize();
+                }
+
+                if (!selectedCatType) {
+                    selectedCatType = 'fire';
+                }
+
+                // 确保技能列表已更新
+                updateBoosts();
+
+                // 不要在这里重复填充题目，KOCore已经在init时处理了
+
+                if (!renderLoopRunning) {
+                    renderLoopRunning = true;
+                    renderLoop();
+                }
+            },
+            onStart: () => {
+                // 如果还没有选择猫类型，默认选择火猫
+                if (!selectedCatType) {
+                    selectedCatType = 'fire';
+                }
+
+                // 直接开始游戏，不显示选择界面
+                updateBoosts();
+
+                // 初始化游戏
+                if (!player || gameState !== 'playing') {
+                    gameState = 'playing';
+                    initWorld(KOCore.progress.level || 1);
+                    spawnEnemy();
+                }
+            },
+            onPause: () => { gameState = 'paused'; },
+            onResume: () => { gameState = 'playing'; },
+            onBossWarning: () => {
+                enemies = [];
+                spawnBoss();
+                // Trigger Overlay Mode for Boss Fight
+                if (KOCore.setCheerPadMode) {
+                    KOCore.setCheerPadMode('overlay');
+                }
+            },
+            onLevelStart: (lvl) => {
+                initWorld(lvl);
+                spawnEnemy();
+            },
+            onAnswerCorrect: () => {
+                if (player && player.hp < player.maxHp) player.hp += 0.5;
+            }
+        });
+
+        // 动态更新技能列表
+        function updateBoosts() {
+            if (!selectedCatType) return;
+
+            const catConfig = CAT_TYPES[selectedCatType];
+
+            // 使用注册表API进行技能切换
+            // 1. 如果存在旧技能，先移除 (这里简单处理：移除所有可能的互斥技能)
+            if (KOCore.skills) {
+                // 如果是火猫，移除水球；如果是水猫，移除火球
+                if (selectedCatType === 'fire') {
+                    KOCore.skills.unregister('waterball');
+                    KOCore.skills.register({
+                        id: 'fireball',
+                        name: '喷火球',
+                        cost: catConfig.fireballCost,
+                        icon: ICON_FIREBALL,
+                        type: 'ultimate',
+                        desc: `喷出火球，攻击力${catConfig.fireballDamage}`,
+                        handler: () => fireFireball()
+                    });
+                } else if (selectedCatType === 'water') {
+                    KOCore.skills.unregister('fireball');
+                    KOCore.skills.register({
+                        id: 'waterball',
+                        name: '喷水球',
+                        cost: catConfig.waterballCost,
+                        icon: ICON_WATERBALL,
+                        type: 'ultimate',
+                        desc: `喷出水球，攻击力${catConfig.waterballDamage}`,
+                        handler: () => fireWaterball()
+                    });
+                }
+
+                // 重新渲染技能栏
+                if (KOCore.updateBoostsUI) {
+                    KOCore.updateBoostsUI();
+                }
+            } else {
+                console.warn('KOCore.skills registry not ready yet.');
+            }
+        }
+
+        function showCatSelection() {
+            // 如果游戏已经在运行，不显示选择界面
+            if (gameState === 'playing' && player) {
+                return;
+            }
+
+            gameState = 'selecting';
+            // 选择界面应该显示在canvas区域内，而不是整个页面
+            const container = canvas ? canvas.parentElement : document.getElementById('ko-game-canvas-area');
+            if (!container) {
+                console.error('Container not found for cat selection');
+                return;
+            }
+
+            // 移除已存在的选择界面
+            const existing = container.querySelector('.cat-select');
+            if (existing) {
+                existing.remove();
+            }
+
+            const selectDiv = document.createElement('div');
+            selectDiv.className = 'cat-select';
+            selectDiv.style.position = 'absolute';
+            selectDiv.style.top = '50%';
+            selectDiv.style.left = '50%';
+            selectDiv.style.transform = 'translate(-50%, -50%)';
+            selectDiv.style.background = 'rgba(0, 0, 0, 0.95)';
+            selectDiv.style.padding = '30px';
+            selectDiv.style.borderRadius = '15px';
+            selectDiv.style.zIndex = '1000'; // 降低z-index，确保不影响答题区
+            selectDiv.style.textAlign = 'center';
+            selectDiv.style.border = '2px solid #00e676';
+            selectDiv.style.maxWidth = '90%';
+            selectDiv.style.maxHeight = '90%';
+            selectDiv.innerHTML = `
+            <h2 style="color: #fff; margin-bottom: 20px;">选择你的猫猫</h2>
+            <div class="cat-option" data-type="fire" style="display: inline-block; margin: 20px; padding: 20px; border: 3px solid ${selectedCatType === 'fire' ? '#00e676' : '#fff'}; border-radius: 10px; cursor: pointer; transition: all 0.3s; background: ${selectedCatType === 'fire' ? 'rgba(0, 230, 118, 0.2)' : 'transparent'};">
+                <h3 style="color: #ff5722;">🔥 火猫</h3>
+                <p style="color: #ccc;">血量: 100 | 50能量喷火球 | 攻击力: 5</p>
+            </div>
+            <div class="cat-option" data-type="water" style="display: inline-block; margin: 20px; padding: 20px; border: 3px solid ${selectedCatType === 'water' ? '#00e676' : '#fff'}; border-radius: 10px; cursor: pointer; transition: all 0.3s; background: ${selectedCatType === 'water' ? 'rgba(0, 230, 118, 0.2)' : 'transparent'};">
+                <h3 style="color: #2196f3;">💧 水猫</h3>
+                <p style="color: #ccc;">血量: 100 | 50能量喷水球 | 攻击力: 5</p>
+            </div>
+            <button id="startBtn" style="margin-top: 20px; padding: 10px 30px; font-size: 18px; background: #00e676; border: none; border-radius: 5px; cursor: pointer; color: #fff; font-weight: bold;">开始游戏</button>
+        `;
+            container.appendChild(selectDiv);
+
+            selectDiv.querySelectorAll('.cat-option').forEach(opt => {
+                opt.addEventListener('click', () => {
+                    selectDiv.querySelectorAll('.cat-option').forEach(o => {
+                        o.style.border = '3px solid #fff';
+                        o.style.background = 'transparent';
+                    });
+                    opt.style.border = '3px solid #00e676';
+                    opt.style.background = 'rgba(0, 230, 118, 0.2)';
+                    selectedCatType = opt.dataset.type;
+                });
+            });
+
+            // 等待DOM更新后再绑定事件
+            setTimeout(() => {
+                const startBtn = selectDiv.querySelector('#startBtn');
+                if (startBtn) {
+                    startBtn.addEventListener('click', () => {
+                        selectDiv.remove();
+                        updateBoosts();
+                        // 确保KOCore知道游戏已开始
+                        KOCore.isGameRunning = true;
+                        initWorld(KOCore.progress.level || 1);
+                        gameState = 'playing';
+                        spawnEnemy();
+                    });
+                }
+            }, 0);
+
+            // 5秒后自动开始（如果用户没有选择）
+            setTimeout(() => {
+                if (gameState === 'selecting' && selectDiv.parentElement) {
+                    selectDiv.remove();
+                    if (!selectedCatType) selectedCatType = 'fire';
+                    updateBoosts();
+                    KOCore.isGameRunning = true;
+                    initWorld(KOCore.progress.level || 1);
+                    gameState = 'playing';
+                    spawnEnemy();
+                }
+            }, 5000);
+        }
+
+        function initWorld(level) {
+            if (!selectedCatType) {
+                selectedCatType = 'fire';
+            }
+            const catConfig = CAT_TYPES[selectedCatType];
+            if (!canvas.width || !canvas.height) {
+                canvas.width = canvas.clientWidth || 800;
+                canvas.height = canvas.clientHeight || 600;
+            }
+            const currentHp = (player && player.hp > 0) ? player.hp : (catConfig.hp + (level * 10));
+            const currentMaxHp = catConfig.maxHp + (level * 10);
+            player = {
+                x: canvas.width / 2,
+                y: canvas.height - 100,
+                angle: -Math.PI / 2,
+                hp: Math.min(currentHp, currentMaxHp),
+                maxHp: currentMaxHp,
+                speed: catConfig.speed,
+                color: catConfig.color,
+                bulletColor: catConfig.bulletColor,
+                type: selectedCatType,
+                lives: lives,
+                size: 30
+            };
+            enemies = [];
+            bullets = [];
+            explosions = [];
+            cats = [];
+            superCats = [];
+        }
+
+        function spawnBoss() {
+            const isGoldBoss = KOCore.progress.level >= 3; // 第3关开始出现黄金Boss
+            enemies.push({
+                x: canvas.width / 2,
+                y: 100,
+                angle: 0,
+                hp: 500 + (KOCore.progress.level * 100),
+                maxHp: 500 + (KOCore.progress.level * 100),
+                isBoss: true,
+                isGoldBoss: isGoldBoss,
+                goldArmor: isGoldBoss ? 2 : 0, // 黄金盔甲可以挡2次
+                size: 80,
+                speed: 1,
+                attackPower: isGoldBoss ? 6 : 6, // 基础攻击力6，有盔甲时攻击力7（在buff时增加）
+                cooldown: 0,
+                attackCooldown: 0,
+                type: isGoldBoss ? 'goldBoss' : 'boss',
+                buffTimer: 180, // 3秒后出现buff (180帧)
+                buffActive: false,
+                disappearTimer: undefined // 10秒没打败就消失
+            });
+        }
+
+        function spawnEnemy() {
+            if (!player || !canvas) return; // 确保player和canvas已初始化
+
+            const solved = KOCore.progress.questionsSolved;
+            let count = 1 + Math.floor(solved / 5);
+
+            for (let i = 0; i < count && enemies.length < 5 + KOCore.progress.level; i++) {
+                let ex, ey, dist;
+                let attempts = 0;
+                do {
+                    ex = Math.random() * canvas.width;
+                    ey = Math.random() * (canvas.height * 0.6);
+                    dist = player ? Math.hypot(ex - player.x, ey - player.y) : 200;
+                    attempts++;
+                } while (dist < 150 && attempts < 10); // 防止无限循环
+
+                enemies.push({
+                    x: ex,
+                    y: ey,
+                    angle: 0,
+                    hp: 20 + (KOCore.progress.level * 5),
+                    maxHp: 20 + (KOCore.progress.level * 5),
+                    speed: 2 + (KOCore.progress.level * 0.5),
+                    size: 30,
+                    color: '#9ccc65',
+                    isBoss: false,
+                    cooldown: 0,
+                    type: 'normal',
+                    damageOnMove: 5 // 移动时扣5滴血
+                });
+            }
+        }
+
+        function fireFireball() {
+            if (KOCore.energy < CAT_TYPES.fire.fireballCost) return;
+            if (!canvas || !player) return; // 确保canvas和player已初始化
+
+            KOCore.energy -= CAT_TYPES.fire.fireballCost;
+
+            const target = enemies[0] || { x: canvas.width / 2, y: 100 };
+            bullets.push({
+                x: player.x,
+                y: player.y,
+                vx: (target.x - player.x) * 0.1,
+                vy: (target.y - player.y) * 0.1,
+                damage: CAT_TYPES.fire.fireballDamage,
+                color: CAT_TYPES.fire.bulletColor,
+                type: 'fireball',
+                size: 15
+            });
+        }
+
+        function fireWaterball() {
+            if (KOCore.energy < CAT_TYPES.water.waterballCost) return;
+            if (!canvas || !player) return; // 确保canvas和player已初始化
+
+            KOCore.energy -= CAT_TYPES.water.waterballCost;
+
+            const target = enemies[0] || { x: canvas.width / 2, y: 100 };
+            bullets.push({
+                x: player.x,
+                y: player.y,
+                vx: (target.x - player.x) * 0.1,
+                vy: (target.y - player.y) * 0.1,
+                damage: CAT_TYPES.water.waterballDamage,
+                color: CAT_TYPES.water.bulletColor,
+                type: 'waterball',
+                size: 15
+            });
+        }
+
+        function summonCats(count, canSwim) {
+            for (let i = 0; i < count; i++) {
+                cats.push({
+                    x: player.x + (Math.random() - 0.5) * 200,
+                    y: player.y + (Math.random() - 0.5) * 200,
+                    vx: (Math.random() - 0.5) * 3,
+                    vy: (Math.random() - 0.5) * 3,
+                    hp: 10,
+                    maxHp: 10,
+                    damage: 2,
+                    size: 15,
+                    color: canSwim ? '#2196f3' : '#ffd700',
+                    canSwim: canSwim,
+                    canClimb: !canSwim, // 不会游泳的会爬树
+                    cooldown: 0
+                });
+            }
+        }
+
+        function summonSuperCats() {
+            // 三只超级猫
+            superCats.push({
+                x: player.x - 50,
+                y: player.y - 50,
+                vx: 0,
+                vy: 0,
+                hp: 50,
+                maxHp: 50,
+                damage: 10,
+                size: 20,
+                color: '#9c27b0',
+                type: 'mindReader', // 可以知道别人在想什么
+                cooldown: 0
+            });
+            superCats.push({
+                x: player.x,
+                y: player.y - 50,
+                vx: 0,
+                vy: 0,
+                hp: 50,
+                maxHp: 50,
+                damage: 10,
+                size: 20,
+                color: '#9c27b0',
+                type: 'hearer', // 可以听到什么都可以听到
+                cooldown: 0
+            });
+            superCats.push({
+                x: player.x + 50,
+                y: player.y - 50,
+                vx: 0,
+                vy: 0,
+                hp: Infinity, // 打不死
+                maxHp: Infinity,
+                damage: 10,
+                size: 20,
+                color: '#9c27b0',
+                type: 'immortal', // 打不死
+                cooldown: 0
+            });
+        }
+
+        function updateLogic() {
+            if (!player) return;
+
+            // 更新Boss buff计时器
+            if (KOCore.progress.bossActive) {
+                const boss = enemies.find(e => e.isBoss);
+                if (boss) {
+                    if (boss.buffTimer > 0) {
+                        boss.buffTimer--;
+                        if (boss.buffTimer <= 0 && !boss.buffActive) {
+                            // 3秒后出现buff
+                            if (boss.isGoldBoss && boss.goldArmor > 0) {
+                                boss.attackPower = 7; // 有盔甲时攻击力7
+                            } else {
+                                boss.attackPower = 6; // 没盔甲时攻击力6
+                            }
+                            boss.buffActive = true;
+                        }
+                    }
+
+                    // 如果3秒后出现buff，开始10秒倒计时
+                    if (boss.buffActive && boss.disappearTimer === undefined) {
+                        boss.disappearTimer = 600; // 10秒 = 600帧
+                    }
+
+                    if (boss.disappearTimer !== undefined && boss.disappearTimer > 0) {
+                        boss.disappearTimer--;
+
+                        if (boss.disappearTimer <= 0) {
+                            // Boss消失
+                            const index = enemies.indexOf(boss);
+                            if (index > -1) enemies.splice(index, 1);
+                            bossRespawnTimer = 180; // 3秒后重生
+                        }
+                    }
+                } else if (bossRespawnTimer > 0) {
+                    // Boss重生倒计时
+                    bossRespawnTimer--;
+                    if (bossRespawnTimer <= 0) {
+                        spawnBoss();
+                    }
+                }
+            }
+
+            // 玩家自动移动（跟随鼠标或自动）
+            if (KOCore.isManualMode) {
+                // 手动模式：跟随鼠标
+                const mouse = KOCore.getMousePos ? KOCore.getMousePos() : { x: canvas.width / 2, y: canvas.height / 2 };
+                player.x += (mouse.x - player.x) * 0.1;
+                player.y += (mouse.y - player.y) * 0.1;
+            } else {
+                // 自动模式：自动攻击最近的敌人
+                if (enemies.length > 0) {
+                    const nearest = enemies.reduce((a, b) =>
+                        Math.hypot(a.x - player.x, a.y - player.y) < Math.hypot(b.x - player.x, b.y - player.y) ? a : b
+                    );
+                    player.x += (nearest.x - player.x) * 0.02;
+                    player.y += (nearest.y - player.y) * 0.02;
+                }
+            }
+
+            // 限制玩家在画布内
+            player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
+            player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+
+            // 更新子弹
+            bullets.forEach(bullet => {
+                bullet.x += bullet.vx;
+                bullet.y += bullet.vy;
+
+                // 检查碰撞
+                enemies.forEach(enemy => {
+                    const dist = Math.hypot(bullet.x - enemy.x, bullet.y - enemy.y);
+                    if (dist < enemy.size / 2 + bullet.size) {
+                        // 黄金Boss的盔甲
+                        if (enemy.isGoldBoss && enemy.goldArmor > 0) {
+                            enemy.goldArmor--;
+                            bullet.damage = 0; // 被盔甲挡住
+                        } else {
+                            enemy.hp -= bullet.damage;
+                        }
+                        bullet.damage = 0; // 子弹消失
+                    }
+                });
+            });
+            bullets = bullets.filter(b => b.damage > 0 && b.x > 0 && b.x < canvas.width && b.y > 0 && b.y < canvas.height);
+
+            // 更新猫猫
+            cats.forEach(cat => {
+                if (enemies.length > 0) {
+                    const nearest = enemies[0];
+                    cat.x += (nearest.x - cat.x) * 0.05;
+                    cat.y += (nearest.y - cat.y) * 0.05;
+
+                    cat.cooldown--;
+                    if (cat.cooldown <= 0) {
+                        const dist = Math.hypot(cat.x - nearest.x, cat.y - nearest.y);
+                        if (dist < nearest.size / 2 + cat.size) {
+                            nearest.hp -= cat.damage;
+                            cat.cooldown = 30;
+                        }
+                    }
+                }
+            });
+            cats = cats.filter(c => c.hp > 0);
+
+            // 更新超级猫
+            superCats.forEach(superCat => {
+                if (enemies.length > 0) {
+                    const nearest = enemies[0];
+                    superCat.x += (nearest.x - superCat.x) * 0.05;
+                    superCat.y += (nearest.y - superCat.y) * 0.05;
+
+                    superCat.cooldown--;
+                    if (superCat.cooldown <= 0) {
+                        const dist = Math.hypot(superCat.x - nearest.x, superCat.y - nearest.y);
+                        if (dist < nearest.size / 2 + superCat.size) {
+                            if (superCat.type === 'mindReader') {
+                                // 知道敌人想什么，造成双倍伤害
+                                nearest.hp -= superCat.damage * 2;
+                            } else if (superCat.type === 'hearer') {
+                                // 听到一切，可以预判攻击
+                                nearest.hp -= superCat.damage;
+                                nearest.attackCooldown = 60; // 延迟敌人攻击
+                            } else if (superCat.type === 'immortal') {
+                                // 打不死，持续造成伤害
+                                nearest.hp -= superCat.damage;
+                            }
+                            superCat.cooldown = 30;
+                        }
+                    }
+                }
+            });
+            superCats = superCats.filter(sc => sc.hp > 0 || sc.type === 'immortal');
+
+            // 更新敌人
+            enemies.forEach(enemy => {
+                // 敌人移动
+                enemy.x += (player.x - enemy.x) * 0.01 * enemy.speed;
+                enemy.y += (player.y - enemy.y) * 0.01 * enemy.speed;
+
+                // 普通怪物移动时扣血
+                if (!enemy.isBoss && enemy.damageOnMove) {
+                    const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+                    if (dist < player.size + enemy.size / 2) {
+                        enemy.cooldown--;
+                        if (enemy.cooldown <= 0) {
+                            // 检查黄金护盾
+                            if (goldShield > 0) {
+                                goldShield--;
+                            } else {
+                                player.hp -= enemy.damageOnMove;
+                            }
+                            enemy.cooldown = 60; // 1秒冷却
+                        }
+                    }
+                }
+
+                // Boss攻击
+                if (enemy.isBoss) {
+                    enemy.attackCooldown--;
+                    if (enemy.attackCooldown <= 0) {
+                        const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+                        if (dist < 200) {
+                            // 检查黄金护盾
+                            if (goldShield > 0) {
+                                goldShield--;
+                            } else {
+                                player.hp -= enemy.attackPower;
+                            }
+                            enemy.attackCooldown = 60;
+                        }
+                    }
+                }
+            });
+
+            // 移除死亡的敌人
+            const beforeCount = enemies.length;
+            enemies = enemies.filter(e => e.hp > 0);
+
+            // 检查Boss是否被击败
+            if (KOCore.progress.bossActive) {
+                const bossExists = enemies.some(e => e.isBoss);
+                if (!bossExists && beforeCount > 0) {
+                    // 获得黄金护盾（防5次）
+                    goldShield = 5;
+                    bossRespawnTimer = 0; // 重置重生计时器
+
+                    // Revert to Sidebar Mode
+                    if (KOCore.setCheerPadMode) {
+                        KOCore.setCheerPadMode('sidebar');
+                    }
+
+                    KOCore.levelComplete();
+                }
+            }
+
+            // 检查玩家死亡
+            if (player.hp <= 0) {
+                lives--;
+                if (lives > 0) {
+                    player.hp = player.maxHp;
+                } else {
+                    // 游戏结束
+                    KOCore.gameOver();
+                }
+            }
+
+            // 自动生成敌人
+            if (player && enemies.length < 3 && !KOCore.progress.bossActive) {
+                spawnEnemy();
+            }
+
+            // 更新爆炸效果
+            explosions.forEach(exp => {
+                exp.r += 2;
+            });
+            explosions = explosions.filter(e => e.r < e.maxR);
+        }
+
+        function drawCat(x, y, type, color) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            // 猫身体
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 20, 15, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 猫头
+            ctx.beginPath();
+            ctx.arc(-15, 0, 12, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 耳朵
+            ctx.beginPath();
+            ctx.moveTo(-20, -8);
+            ctx.lineTo(-25, -15);
+            ctx.lineTo(-18, -10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(-10, -8);
+            ctx.lineTo(-5, -15);
+            ctx.lineTo(-12, -10);
+            ctx.closePath();
+            ctx.fill();
+
+            // 眼睛
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(-18, -2, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(-12, -2, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(-18, -2, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(-12, -2, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 尾巴
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(15, 0);
+            ctx.quadraticCurveTo(25, -10, 30, 0);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function renderLoop() {
+            if (!canvas.width || !canvas.height) {
+                canvas.width = canvas.clientWidth || 800;
+                canvas.height = canvas.clientHeight || 600;
+            }
+
+            // 背景
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#1a1a2e');
+            gradient.addColorStop(1, '#16213e');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 星星背景
+            ctx.fillStyle = '#fff';
+            for (let i = 0; i < 50; i++) {
+                const x = (Date.now() / 100 + i * 37) % canvas.width;
+                const y = (i * 23) % canvas.height;
+                ctx.beginPath();
+                ctx.arc(x, y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (gameState === 'selecting') {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.font = '24px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('请选择你的猫猫', canvas.width / 2, canvas.height / 2 - 100);
+                ctx.font = '16px Arial';
+                ctx.fillText('（5秒后自动开始）', canvas.width / 2, canvas.height / 2 - 70);
+            }
+
+            if (gameState === 'playing') {
+                if (!player) {
+                    if (!selectedCatType) selectedCatType = 'fire';
+                    updateBoosts();
+                    initWorld(KOCore.progress.level || 1);
+                    spawnEnemy();
+                }
+                updateLogic();
+            }
+
+            // 绘制子弹
+            bullets.forEach(bullet => {
+                ctx.fillStyle = bullet.color;
+                ctx.beginPath();
+                ctx.arc(bullet.x, bullet.y, bullet.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            });
+
+            // 绘制玩家
+            if (player) {
+                // 黄金护盾效果
+                if (goldShield > 0) {
+                    ctx.strokeStyle = 'rgba(255, 215, 0, 0.8)';
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, 35, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillStyle = 'rgba(255, 215, 0, 0.3)';
+                    ctx.fill();
+                }
+
+                drawCat(player.x, player.y, player.type, player.color);
+
+                // HP条
+                ctx.fillStyle = '#333';
+                ctx.fillRect(player.x - 40, player.y - 50, 80, 8);
+                ctx.fillStyle = '#e91e63';
+                ctx.fillRect(player.x - 40, player.y - 50, 80 * (player.hp / player.maxHp), 8);
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(player.x - 40, player.y - 50, 80, 8);
+
+                // 生命数显示
+                ctx.fillStyle = '#fff';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(`生命: ${lives}`, player.x, player.y + 50);
+            }
+
+            // 绘制敌人
+            enemies.forEach(e => {
+                // 黄金Boss特殊绘制
+                if (e.isGoldBoss) {
+                    ctx.fillStyle = '#ffd700';
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.size / 2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // 盔甲效果
+                    if (e.goldArmor > 0) {
+                        ctx.strokeStyle = 'rgba(255, 215, 0, 0.8)';
+                        ctx.lineWidth = 3;
+                        ctx.beginPath();
+                        ctx.arc(e.x, e.y, e.size / 2 + 5, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                } else if (e.isBoss) {
+                    ctx.fillStyle = '#e91e63';
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.size / 2, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = e.color;
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.size / 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // HP条
+                ctx.fillStyle = '#333';
+                ctx.fillRect(e.x - e.size / 2, e.y - e.size / 2 - 15, e.size, 6);
+                ctx.fillStyle = '#e91e63';
+                ctx.fillRect(e.x - e.size / 2, e.y - e.size / 2 - 15, e.size * (e.hp / e.maxHp), 6);
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(e.x - e.size / 2, e.y - e.size / 2 - 15, e.size, 6);
+            });
+
+            // 绘制猫猫
+            cats.forEach(cat => {
+                drawCat(cat.x, cat.y, 'normal', cat.color);
+            });
+
+            // 绘制超级猫
+            superCats.forEach(superCat => {
+                drawCat(superCat.x, superCat.y, superCat.type, superCat.color);
+                // 特殊标记
+                ctx.fillStyle = '#9c27b0';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                if (superCat.type === 'mindReader') {
+                    ctx.fillText('🧠', superCat.x, superCat.y - 25);
+                } else if (superCat.type === 'hearer') {
+                    ctx.fillText('👂', superCat.x, superCat.y - 25);
+                } else if (superCat.type === 'immortal') {
+                    ctx.fillText('💎', superCat.x, superCat.y - 25);
+                }
+            });
+
+            // 绘制爆炸效果
+            explosions.forEach(exp => {
+                ctx.fillStyle = exp.color;
+                ctx.globalAlpha = 1 - (exp.r / exp.maxR);
+                ctx.beginPath();
+                ctx.arc(exp.x, exp.y, exp.r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            });
+
+            requestAnimationFrame(renderLoop);
+        }
+    </script>
+</body>
+
+</html>

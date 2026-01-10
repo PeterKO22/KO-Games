@@ -124,10 +124,10 @@
                 });
                 for(let i=0; i<10; i++) {
                     setTimeout(() => {
-                        bullets.push({
+                    bullets.push({
                             x: Math.random() * canvas.width, y: player.y,
                             w: 8, h: 25, color: '#ff9800', speed: -18, isPlayer: true, dmg: 8
-                        });
+                    });
                     }, i * 50);
                 }
             }
@@ -350,7 +350,7 @@
                         particles.push({x:player.x, y:player.y, r:20, color:'red', life:20});
                     }
                 } else {
-                    player.shield--;
+                player.shield--;
                     particles.push({x:player.x, y:player.y, r:20, color:'red', life:20});
                 }
                 enemyBullets.splice(i, 1);

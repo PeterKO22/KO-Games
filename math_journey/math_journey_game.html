@@ -139,7 +139,7 @@
         },
         onStart: () => {
             if (selectedChar && gameState === 'ready') {
-                gameState = 'playing';
+            gameState = 'playing';
                 for (let i = 0; i < CONFIG.enemyCount; i++) spawnEnemy();
             }
         },
@@ -444,9 +444,9 @@
             if (dist > 20) {
                 dx = tdx / dist;
                 dy = tdy / dist;
-            }
         }
-        
+    }
+
         // 自动模式：远离敌人
         if (!player.manualMode && dx === 0 && dy === 0 && enemies.length > 0) {
             let nearestEnemy = null, minDist = Infinity;
@@ -696,7 +696,7 @@
                 ctx.fillText(e.name, e.x, e.y - e.size/2 - 25);
             }
         });
-        
+
         // 玩家
         if (player) {
             const charData = CHARS[player.char];

@@ -410,7 +410,7 @@ async function loadQuestionStats() {
             
             // Count by difficulty
             if (q.diff) {
-                byDiff[q.diff] = (byDiff[q.diff] || 0) + 1;
+            byDiff[q.diff] = (byDiff[q.diff] || 0) + 1;
             }
             
             // Count by status
@@ -424,8 +424,8 @@ async function loadQuestionStats() {
             html += '<tr><td colspan="2" style="text-align:center;color:#aaa;">暂无数据</td></tr>';
         } else {
             subjectEntries.forEach(([sub, count]) => {
-                html += `<tr><td>${sub}</td><td>${count}</td></tr>`;
-            });
+            html += `<tr><td>${sub}</td><td>${count}</td></tr>`;
+        });
         }
         html += '</tbody></table>';
         

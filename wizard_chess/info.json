@@ -1,0 +1,9 @@
+{
+  "id": "wizard_chess",
+  "title": "巫师棋战",
+  "description": "融合国际象棋元素的策略射击游戏。指挥巫师棋子通过答题充能，释放技能击败怪兽和BOSS！",
+  "tags": ["策略", "射击", "国际象棋", "破甲"],
+  "author": "AI Generated",
+  "entry": "wizard_chess_game.html",
+  "date": "2025-01-27"
+}

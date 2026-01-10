@@ -2,7 +2,7 @@
 
 # KO-Games 🎮
 
-[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](https://github.com/your-repo/KO-Games)
+[![Version](https://img.shields.io/badge/version-0.2.1-blue.svg)](https://github.com/your-repo/KO-Games)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.8+-yellow.svg)](https://python.org)
 
@@ -487,6 +487,8 @@ KO-Games/
 ├── star_collector/         # 🎮 游戏：星星收集者
 ├── math_journey/           # 🎮 游戏：KK的西游大乱斗
 ├── kotetris/               # 🎮 游戏：KO俄罗斯方块
+├── cat_battle/              # 🎮 游戏：猫猫大作战
+├── dragon_battle/          # 🎮 游戏：龙龙大作战
 │
 └── user_projects/          # 👤 用户创建的游戏
 ```
@@ -518,6 +520,11 @@ KO-Games/
 - 🎉 初始版本发布
 - 🎮 8 款内置游戏
 - 📚 基础题库系统
+
+### v0.2.1 (2025-01)
+- ✨ 新增游戏：猫猫大作战
+- ✨ 新增游戏：龙龙大作战
+- 🔧 优化游戏列表加载
 
 ---
 

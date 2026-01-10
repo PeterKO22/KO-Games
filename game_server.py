@@ -900,7 +900,8 @@ KO Games规范要求：
         try:
             for item in os.listdir(games_dir):
                 item_path = os.path.join(games_dir, item)
-                if os.path.isdir(item_path) and not item.startswith('.') and item not in ['common', 'data', 'user_projects']:
+                exclude_dirs = ['common', 'data', 'user_projects', 'tools', 'assets', '__pycache__']
+                if os.path.isdir(item_path) and not item.startswith('.') and item not in exclude_dirs:
                     info_file = os.path.join(item_path, 'info.json')
                     if os.path.exists(info_file):
                         try:

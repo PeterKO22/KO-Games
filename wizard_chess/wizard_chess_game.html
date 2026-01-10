@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>巫师棋战</title>
+    <script src="../common/ko_core.js"></script>
+    <style>
+        .game-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            background: #1a1a2e;
+        }
+    </style>
+</head>
+
+<body>
+    <script>
+        // ===== 游戏配置 =====
+        const BOARD_SIZE = 8;  // 8x8棋盘
+        const CELL_SIZE = 60;  // 每格大小
+        const PIECE_TYPES = {
+            PAWN: 'pawn',      // 巫师小兵
+            ROOK: 'rook',      // 飞毛腿
+            KNIGHT: 'knight',  // 跳跃王
+            BISHOP: 'bishop',  // 传送王
+            KING: 'king',      // 巫师王
+            QUEEN: 'queen'     // 巫师女王
+        };
+
+        // ===== 游戏状态 =====
+        let canvas, ctx;
+        let board = [];  // 8x8棋盘
+        let pieces = []; // 所有棋子
+        let enemies = []; // 敌人
+        let bullets = []; // 子弹
+        let effects = []; // 特效
+        let particles = []; // 粒子
+        let gameState = 'ready';
+        let level = 1;
+        let bossActive = false;
+        let bossArmor = 0;
+        let bossHP = 0;
+        let lightningBalls = 0; // 闪电球数量
+        let killedCount = 0; // 击败怪兽数
+
+        // ===== 音效系统 =====
+        let audioContext = null;
+        let audioInitialized = false;
+        
+        function initAudioContext() {
+            // 只在用户交互后才创建AudioContext
+            if (!audioContext && audioInitialized) {
+                try {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    // 监听错误
+                    audioContext.addEventListener('statechange', () => {
+                        if (audioContext.state === 'suspended') {
+                            console.log('AudioContext suspended');
+                        }
+                    });
+                } catch (e) {
+                    console.warn('AudioContext creation failed:', e);
+                    return null;
+                }
+            }
+            
+            // 如果AudioContext已创建但被暂停，尝试恢复
+            if (audioContext && audioContext.state === 'suspended') {
+                audioContext.resume().catch(e => {
+                    console.warn('AudioContext resume failed:', e);
+                });
+            }
+            
+            return audioContext;
+        }
+        
+        // 在用户交互时初始化音频
+        function activateAudio() {
+            if (!audioInitialized) {
+                audioInitialized = true;
+                // 现在可以安全地创建AudioContext
+                initAudioContext();
+            }
+        }
+        
+        function playSound(type) {
+            try {
+                // 只有在用户交互后才创建和使用AudioContext
+                if (!audioInitialized) {
+                    return; // 静默失败，不播放声音
+                }
+                
+                const ctx = initAudioContext();
+                if (!ctx) return; // 如果无法创建AudioContext，静默失败
+                
+                const sounds = {
+                    shoot: [400, 500],
+                    hit: [200, 150],
+                    evolve: [523, 659, 784],
+                    ultimate: [261, 329, 392, 523, 659],
+                    buff: [440, 550, 660]
+                };
+                
+                const freqs = sounds[type] || [440];
+                freqs.forEach((f, i) => {
+                    try {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.frequency.value = f;
+                        osc.type = type === 'hit' ? 'sawtooth' : 'sine';
+                        gain.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.08);
+                        // 使用线性衰减代替exponentialDecayTo（兼容性更好）
+                        gain.gain.linearRampToValueAtTime(0.01, ctx.currentTime + i * 0.08 + 0.2);
+                        osc.start(ctx.currentTime + i * 0.08);
+                        osc.stop(ctx.currentTime + i * 0.08 + 0.2);
+                    } catch (e) {
+                        console.warn('Sound creation failed:', e);
+                    }
+                });
+            } catch (e) {
+                console.warn('playSound error:', e);
+            }
+        }
+
+        // ===== 图标 =====
+        const ICON_SUMMON = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 2 L14 10 L22 12 L14 14 L12 22 L10 14 L2 12 L10 10 Z" fill="#ffd700"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg>`;
+        const ICON_EVOLVE = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 2 L2 7 L12 12 L22 7 Z" fill="#9c27b0"/><path d="M2 17 L12 22 L22 17" stroke="#9c27b0" stroke-width="2"/><path d="M2 12 L12 17 L22 12" stroke="#9c27b0" stroke-width="2"/></svg>`;
+
+        // ===== KOCore 集成 =====
+        KOCore.init({
+            boosts: [
+                {
+                    id: 'summon_army',
+                    name: '召唤大军',
+                    cost: 20,
+                    icon: ICON_SUMMON,
+                    type: 'ultimate',
+                    desc: '女王召唤5个跳跃王、5个飞毛腿、5个小兵、5个传送王'
+                },
+                {
+                    id: 'evolve_pawn',
+                    name: '小兵进化',
+                    cost: 8,
+                    icon: ICON_EVOLVE,
+                    type: 'exclusive',
+                    desc: '所有小兵进化为高级职业'
+                }
+            ],
+            onInit: (container) => {
+                canvas = document.createElement('canvas');
+                canvas.className = 'game-canvas';
+                container.appendChild(canvas);
+
+                function resize() {
+                    canvas.width = container.clientWidth;
+                    canvas.height = container.clientHeight;
+                }
+                resize();
+                window.addEventListener('resize', resize);
+
+                ctx = canvas.getContext('2d');
+                initBoard();
+                initGame();
+                
+                // 添加用户交互事件来激活音频（浏览器策略要求：必须在用户手势后创建）
+                // 不在初始化时创建AudioContext，避免警告
+                document.addEventListener('click', activateAudio, { once: true });
+                document.addEventListener('touchstart', activateAudio, { once: true });
+                document.addEventListener('keydown', activateAudio, { once: true });
+                
+                gameLoop();
+            },
+            onStart: () => {
+                gameState = 'playing';
+                spawnInitialPieces();
+            },
+            onPause: () => { gameState = 'paused'; },
+            onResume: () => { gameState = 'playing'; },
+            onBossWarning: () => {
+                spawnBoss();
+            },
+            onLevelStart: (lvl) => {
+                level = lvl;
+                initGame();
+                spawnInitialPieces();
+                gameState = 'playing';
+            },
+            onBoostTrigger: (id) => {
+                if (id === 'summon_army') {
+                    summonArmy();
+                } else if (id === 'evolve_pawn') {
+                    evolveAllPawns();
+                }
+            },
+            onManualStart: () => {
+                // 手工模式：可以用鼠标点击移动棋子
+                console.log('Manual mode: Click pieces to move');
+            },
+            onManualEnd: () => {
+                console.log('Auto mode restored');
+            },
+            onBuffHeal: (amount) => {
+                pieces.forEach(p => {
+                    if (p.hp < p.maxHp) {
+                        p.hp = Math.min(p.maxHp, p.hp + amount);
+                        addEffect(p.x, p.y, `💚+${amount}`, 30);
+                    }
+                });
+                playSound('buff');
+            },
+            onBuffAtk: (multiplier, duration) => {
+                pieces.forEach(p => {
+                    p.attackBuff = multiplier;
+                    setTimeout(() => { p.attackBuff = 1; }, duration * 1000);
+                });
+                addEffect(canvas.width / 2, canvas.height / 2, '⚔️攻击增强', 50);
+                playSound('buff');
+            },
+            onBuffDef: (multiplier, duration) => {
+                pieces.forEach(p => {
+                    p.defenseBuff = multiplier;
+                    setTimeout(() => { p.defenseBuff = 1; }, duration * 1000);
+                });
+                addEffect(canvas.width / 2, canvas.height / 2, '🛡️防御增强', 50);
+                playSound('buff');
+            }
+        });
+
+        // ===== 初始化棋盘 =====
+        function initBoard() {
+            board = [];
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                board[row] = [];
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    board[row][col] = {
+                        isBlack: (row + col) % 2 === 1,
+                        piece: null
+                    };
+                }
+            }
+        }
+
+        // ===== 初始化游戏 =====
+        function initGame() {
+            pieces = [];
+            enemies = [];
+            bullets = [];
+            effects = [];
+            particles = [];
+            killedCount = 0;
+            bossActive = false;
+            lightningBalls = 0;
+        }
+
+        // ===== 生成初始棋子 =====
+        function spawnInitialPieces() {
+            // 在棋盘底部生成5个小兵
+            for (let i = 0; i < 5; i++) {
+                const col = 1 + i * 1.5;
+                if (col < BOARD_SIZE) {
+                    createPiece(PIECE_TYPES.PAWN, col, BOARD_SIZE - 1);
+                }
+            }
+            // 生成一个女王在中间
+            createPiece(PIECE_TYPES.QUEEN, BOARD_SIZE / 2, BOARD_SIZE - 2);
+        }
+
+        // ===== 创建棋子 =====
+        function createPiece(type, col, row) {
+            const cellX = (col * CELL_SIZE) + CELL_SIZE / 2;
+            const cellY = (row * CELL_SIZE) + CELL_SIZE / 2;
+
+            const piece = {
+                id: Date.now() + Math.random(),
+                type: type,
+                x: cellX,
+                y: cellY,
+                col: col,
+                row: row,
+                hp: 30,
+                maxHp: 30,
+                attack: getBaseAttack(type),
+                defense: getBaseDefense(type),
+                attackBuff: 1,
+                defenseBuff: 1,
+                lastShot: 0,
+                lastSkill: 0, // Last skill usage time
+                shotCooldown: getShotCooldown(type),
+                skillCooldown: getSkillCooldown(type), // Skill cooldown
+                killed: 0, // 小兵击败数
+                manualMode: false
+            };
+
+            pieces.push(piece);
+            board[Math.floor(row)][Math.floor(col)].piece = piece;
+            return piece;
+        }
+
+        function getSkillCooldown(type) {
+            const cooldowns = {
+                [PIECE_TYPES.ROOK]: 5000,   // Barrage every 5s
+                [PIECE_TYPES.KNIGHT]: 4000, // Multi-shot every 4s
+                [PIECE_TYPES.BISHOP]: 6000  // Teleport every 6s (or opportunistic)
+            };
+            return cooldowns[type] || 10000;
+        }
+
+        // ===== 获取基础属性 =====
+        function getBaseAttack(type) {
+            const attacks = {
+                [PIECE_TYPES.PAWN]: 5,
+                [PIECE_TYPES.ROOK]: 8,
+                [PIECE_TYPES.KNIGHT]: 10,
+                [PIECE_TYPES.BISHOP]: 7,
+                [PIECE_TYPES.KING]: 15,
+                [PIECE_TYPES.QUEEN]: 20
+            };
+            return attacks[type] || 5;
+        }
+
+        function getBaseDefense(type) {
+            if (type === PIECE_TYPES.KING || type === PIECE_TYPES.QUEEN) {
+                return 2; // 王级单位基础防御
+            }
+            return 0;
+        }
+
+        function getShotCooldown(type) {
+            const cooldowns = {
+                [PIECE_TYPES.PAWN]: 2000,
+                [PIECE_TYPES.ROOK]: 1500,
+                [PIECE_TYPES.KNIGHT]: 1800,
+                [PIECE_TYPES.BISHOP]: 1600,
+                [PIECE_TYPES.KING]: 1200,
+                [PIECE_TYPES.QUEEN]: 1000
+            };
+            return cooldowns[type] || 2000;
+        }
+
+        // ===== 生成敌人 =====
+        function spawnEnemy() {
+            if (bossActive) return;
+
+            const side = Math.random() < 0.5 ? 'top' : 'sides';
+            let x, y;
+
+            if (side === 'top') {
+                x = Math.random() * canvas.width;
+                y = 50;
+            } else {
+                x = Math.random() < 0.5 ? 50 : canvas.width - 50;
+                y = Math.random() * canvas.height;
+            }
+
+            enemies.push({
+                x: x,
+                y: y,
+                hp: 20 + level * 5,
+                maxHp: 20 + level * 5,
+                armor: 0,
+                speed: 1 + level * 0.2,
+                attack: 3 + level,
+                lastAttack: 0,
+                attackCooldown: 2000,
+                type: 'normal',
+                spawnTime: Date.now()
+            });
+        }
+
+        // ===== 生成BOSS =====
+        function spawnBoss() {
+            bossActive = true;
+            enemies = []; // 清空普通敌人
+
+            if (level === 1) {
+                // 第一关：黄金怪兽
+                enemies.push({
+                    x: canvas.width / 2,
+                    y: 100,
+                    hp: 200,
+                    maxHp: 200,
+                    armor: 7, // 黄金盔甲
+                    maxArmor: 7,
+                    speed: 0.5,
+                    attack: 10,
+                    lastAttack: 0,
+                    attackCooldown: 3000,
+                    type: 'golden_boss',
+                    size: 80
+                });
+            } else {
+                // 最终BOSS：闪电怪兽王
+                enemies.push({
+                    x: canvas.width / 2,
+                    y: 100,
+                    hp: 500,
+                    maxHp: 500,
+                    armor: 25, // 初始防御力25
+                    maxArmor: 25,
+                    speed: 0.3,
+                    attack: 25, // 初始攻击力25
+                    lastAttack: 0,
+                    attackCooldown: 2000,
+                    type: 'lightning_boss',
+                    size: 100,
+                    armorBroken: false
+                });
+            }
+        }
+
+        // ===== 召唤大军（必杀技） =====
+        function summonArmy() {
+            const queen = pieces.find(p => p.type === PIECE_TYPES.QUEEN);
+            if (!queen) return;
+
+            const centerCol = queen.col;
+            const centerRow = queen.row;
+
+            // 召唤5个跳跃王
+            for (let i = 0; i < 5; i++) {
+                const col = centerCol + (i - 2) * 0.5;
+                const row = centerRow - 1;
+                if (col >= 0 && col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE) {
+                    createPiece(PIECE_TYPES.KNIGHT, col, row);
+                }
+            }
+
+            // 召唤5个飞毛腿
+            for (let i = 0; i < 5; i++) {
+                const col = centerCol + (i - 2) * 0.5;
+                const row = centerRow - 2;
+                if (col >= 0 && col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE) {
+                    createPiece(PIECE_TYPES.ROOK, col, row);
+                }
+            }
+
+            // 召唤5个小兵
+            for (let i = 0; i < 5; i++) {
+                const col = centerCol + (i - 2) * 0.5;
+                const row = centerRow + 1;
+                if (col >= 0 && col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE) {
+                    createPiece(PIECE_TYPES.PAWN, col, row);
+                }
+            }
+
+            // 召唤5个传送王
+            for (let i = 0; i < 5; i++) {
+                const col = centerCol + (i - 2) * 0.5;
+                const row = centerRow + 2;
+                if (col >= 0 && col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE) {
+                    createPiece(PIECE_TYPES.BISHOP, col, row);
+                }
+            }
+
+            addEffect(queen.x, queen.y, '✨召唤大军', 80);
+            playSound('ultimate');
+        }
+
+        // ===== 小兵进化（专属增益） =====
+        function evolveAllPawns() {
+            const pawns = pieces.filter(p => p.type === PIECE_TYPES.PAWN);
+            const evolutionTypes = [
+                PIECE_TYPES.ROOK,
+                PIECE_TYPES.KNIGHT,
+                PIECE_TYPES.BISHOP
+            ];
+
+            pawns.forEach(pawn => {
+                const newType = evolutionTypes[Math.floor(Math.random() * evolutionTypes.length)];
+                pawn.type = newType;
+                pawn.attack = getBaseAttack(newType);
+                pawn.shotCooldown = getShotCooldown(newType);
+                addEffect(pawn.x, pawn.y, '✨进化', 40);
+            });
+
+            playSound('evolve');
+        }
+
+        // ===== 游戏主循环 =====
+        function gameLoop() {
+            if (gameState !== 'playing') {
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            update();
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ===== 更新逻辑 =====
+        function update() {
+            const now = Date.now();
+
+            // 更新棋子
+            pieces.forEach(piece => {
+                updatePiece(piece, now);
+            });
+
+            // 更新敌人
+            enemies.forEach((enemy, idx) => {
+                updateEnemy(enemy, idx, now);
+            });
+
+            // 更新子弹
+            bullets.forEach((bullet, idx) => {
+                updateBullet(bullet, idx);
+            });
+
+            // 更新特效
+            effects.forEach((effect, idx) => {
+                effect.life--;
+                if (effect.life <= 0) {
+                    effects.splice(idx, 1);
+                } else {
+                    effect.y -= 2;
+                }
+            });
+
+            // 更新粒子
+            particles.forEach((particle, idx) => {
+                particle.x += particle.vx;
+                particle.y += particle.vy;
+                particle.life--;
+                if (particle.life <= 0) {
+                    particles.splice(idx, 1);
+                }
+            });
+
+            // 自动生成敌人
+            if (!bossActive && enemies.length < 3 + level) {
+                if (Math.random() < 0.01) {
+                    spawnEnemy();
+                }
+            }
+
+            // 检查BOSS消失机制（普通怪兽大王）
+            enemies.forEach((enemy, idx) => {
+                if (enemy.type === 'normal' && enemy.spawnTime) {
+                    const elapsed = Date.now() - enemy.spawnTime;
+                    if (elapsed > 15000) {
+                        enemies.splice(idx, 1);
+                    }
+                }
+            });
+
+            // 检查游戏结束
+            if (pieces.length === 0 && gameState === 'playing') {
+                gameState = 'gameover';
+            }
+        }
+
+        // ===== 更新棋子 =====
+        function updatePiece(piece, now) {
+            // 自动射击
+            if (now - piece.lastShot > piece.shotCooldown) {
+                const nearestEnemy = findNearestEnemy(piece.x, piece.y);
+                if (nearestEnemy) {
+                    shoot(piece, nearestEnemy);
+                    piece.lastShot = now;
+                }
+            }
+
+            // 技能释放
+            if (now - (piece.lastSkill || 0) > (piece.skillCooldown || 10000)) {
+                let skillUsed = false;
+
+                if (piece.type === PIECE_TYPES.ROOK) {
+                    // 飞毛腿：导弹连发
+                    const nearest = findNearestEnemy(piece.x, piece.y);
+                    if (nearest) {
+                        skillUsed = true;
+                        // Fire 3 shots quickly
+                        for (let i = 0; i < 3; i++) {
+                            setTimeout(() => shoot(piece, nearest), i * 150);
+                        }
+                        addEffect(piece.x, piece.y, '🚀连发', 40);
+                    }
+                } else if (piece.type === PIECE_TYPES.KNIGHT) {
+                    // 跳跃王：多向弹幕
+                    skillUsed = true;
+                    shootMultiDirection(piece);
+                    addEffect(piece.x, piece.y, '💥散射', 40);
+                } else if (piece.type === PIECE_TYPES.BISHOP) {
+                    // 传送王：瞬移
+                    skillUsed = teleportPiece(piece);
+                }
+
+                if (skillUsed) {
+                    piece.lastSkill = now;
+                }
+            }
+
+            // 小兵进化检查
+            if (piece.type === PIECE_TYPES.PAWN && piece.killed >= 5) {
+                const evolutionTypes = [
+                    PIECE_TYPES.ROOK,
+                    PIECE_TYPES.KNIGHT,
+                    PIECE_TYPES.BISHOP
+                ];
+                const newType = evolutionTypes[Math.floor(Math.random() * evolutionTypes.length)];
+                piece.type = newType;
+                piece.attack = getBaseAttack(newType);
+                piece.shotCooldown = getShotCooldown(newType);
+                piece.killed = 0;
+                piece.lastSkill = now; // Reset skill timer on evolve
+                piece.skillCooldown = getSkillCooldown(newType);
+                addEffect(piece.x, piece.y, '✨进化', 50);
+                playSound('evolve');
+            }
+        }
+
+        // ===== 更新敌人 =====
+        function updateEnemy(enemy, idx, now) {
+            // 移动
+            const nearestPiece = findNearestPiece(enemy.x, enemy.y);
+            if (nearestPiece) {
+                const dx = nearestPiece.x - enemy.x;
+                const dy = nearestPiece.y - enemy.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > 0) {
+                    enemy.x += (dx / dist) * enemy.speed;
+                    enemy.y += (dy / dist) * enemy.speed;
+                }
+            }
+
+            // 攻击
+            if (now - enemy.lastAttack > enemy.attackCooldown) {
+                const nearestPiece = findNearestPiece(enemy.x, enemy.y);
+                if (nearestPiece && getDistance(enemy, nearestPiece) < 50) {
+                    attackPiece(enemy, nearestPiece);
+                    enemy.lastAttack = now;
+                }
+            }
+
+            // 检查死亡
+            if (enemy.hp <= 0) {
+                if (enemy.type === 'normal') {
+                    killedCount++;
+                    // 随机掉落支援单位
+                    if (Math.random() < 0.3) {
+                        spawnSupportUnit(enemy.x, enemy.y);
+                    }
+                } else if (enemy.type === 'lightning_boss') {
+                    // 击败闪电BOSS获得闪电球
+                    lightningBalls = 8;
+                    addEffect(enemy.x, enemy.y, '⚡获得8个闪电球', 100);
+                }
+                createExplosion(enemy.x, enemy.y, enemy.type.includes('boss') ? 60 : 30);
+                enemies.splice(idx, 1);
+
+                if (enemy.type.includes('boss')) {
+                    bossActive = false;
+                    level++;
+                    // 延迟生成新敌人
+                    setTimeout(() => {
+                        if (gameState === 'playing') {
+                            spawnEnemy();
+                        }
+                    }, 2000);
+                }
+            }
+        }
+
+        // ===== 攻击棋子 =====
+        function attackPiece(enemy, piece) {
+            const damage = enemy.attack;
+            // 计算实际伤害：先应用基础防御，再应用防御增益
+            let actualDamage = damage;
+            if (piece.defense > 0) {
+                actualDamage = Math.max(0, actualDamage - piece.defense);
+            }
+            actualDamage = actualDamage * piece.defenseBuff;
+            piece.hp -= actualDamage;
+
+            if (piece.hp <= 0) {
+                const idx = pieces.indexOf(piece);
+                if (idx >= 0) {
+                    pieces.splice(idx, 1);
+                    board[Math.floor(piece.row)][Math.floor(piece.col)].piece = null;
+                }
+            }
+
+            addEffect(piece.x, piece.y, `-${Math.floor(actualDamage)}`, 30);
+            playSound('hit');
+        }
+
+        // ===== 射击 =====
+        function shoot(piece, target) {
+            const dx = target.x - piece.x;
+            const dy = target.y - piece.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            let damage = piece.attack * piece.attackBuff;
+            let bulletType = piece.type;
+            let isLightning = false;
+
+            // 闪电球机制
+            if (lightningBalls > 0) {
+                damage = 25; // Fixed high damage
+                lightningBalls--;
+                isLightning = true;
+                bulletType = 'lightning'; // Special visual
+                addEffect(piece.x, piece.y, '⚡', 30);
+            }
+
+            bullets.push({
+                x: piece.x,
+                y: piece.y,
+                vx: (dx / dist) * 5,
+                vy: (dy / dist) * 5,
+                damage: damage,
+                owner: piece.id,
+                type: bulletType,
+                isLightning: isLightning
+            });
+
+            playSound(isLightning ? 'evolve' : 'shoot'); // Use evolve sound for lightning as placeholder
+        }
+
+        // ===== 跳跃王散射 =====
+        function shootMultiDirection(piece) {
+            const directions = 6;
+            for (let i = 0; i < directions; i++) {
+                const angle = (i / directions) * Math.PI * 2;
+                bullets.push({
+                    x: piece.x,
+                    y: piece.y,
+                    vx: Math.cos(angle) * 5,
+                    vy: Math.sin(angle) * 5,
+                    damage: piece.attack * piece.attackBuff,
+                    owner: piece.id,
+                    type: piece.type
+                });
+            }
+        }
+
+        // ===== 传送王瞬移 =====
+        function teleportPiece(piece) {
+            // Find all valid cells
+            let validCells = [];
+            const isCurrentBlack = (Math.floor(piece.row) + Math.floor(piece.col)) % 2 === 1;
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    // Must be empty
+                    if (!board[r][c].piece) {
+                        // Must be same color (Bishop move logic)
+                        if (((r + c) % 2 === 1) === isCurrentBlack) {
+                            validCells.push({ r, c });
+                        }
+                    }
+                }
+            }
+
+            if (validCells.length === 0) return false;
+
+            let target = null;
+            // If Boss is active, try to teleport behind (top rows)
+            if (bossActive) {
+                const bossCells = validCells.filter(cell => cell.r <= 2);
+                if (bossCells.length > 0) {
+                    target = bossCells[Math.floor(Math.random() * bossCells.length)];
+                }
+            }
+
+            // If no boss or no backstab spot, random valid spot
+            if (!target) {
+                target = validCells[Math.floor(Math.random() * validCells.length)];
+            }
+
+            // Execute teleport
+            board[Math.floor(piece.row)][Math.floor(piece.col)].piece = null;
+
+            addEffect(piece.x, piece.y, '💨', 40);
+
+            piece.col = target.c;
+            piece.row = target.r;
+            piece.x = (target.c * CELL_SIZE) + CELL_SIZE / 2;
+            piece.y = (target.r * CELL_SIZE) + CELL_SIZE / 2;
+
+            board[target.r][target.c].piece = piece;
+            addEffect(piece.x, piece.y, '✨瞬移', 40);
+
+            return true;
+        }
+
+        // ===== 更新子弹 =====
+        function updateBullet(bullet, idx) {
+                bullet.x += bullet.vx;
+                bullet.y += bullet.vy;
+
+                // 检查碰撞
+                enemies.forEach((enemy, eIdx) => {
+                    const dist = getDistance(bullet, enemy);
+                    if (dist < 20) {
+                        // 破甲机制
+                        let damage = bullet.damage;
+                        if (enemy.armor > 0) {
+                            if (damage >= enemy.armor) {
+                                damage -= enemy.armor;
+                                enemy.armor = 0;
+                                if (enemy.type === 'lightning_boss' && !enemy.armorBroken) {
+                                    enemy.armorBroken = true;
+                                    enemy.attack = 20; // 破甲后攻击力降至20
+                                }
+                            } else {
+                                enemy.armor -= damage;
+                                damage = 0;
+                            }
+                        }
+
+                        if (damage > 0) {
+                            enemy.hp -= damage;
+                        }
+
+                        createExplosion(bullet.x, bullet.y, 15);
+                        bullets.splice(idx, 1);
+
+                        if (enemy.hp <= 0) {
+                            const piece = pieces.find(p => p.id === bullet.owner);
+                            if (piece && piece.type === PIECE_TYPES.PAWN) {
+                                piece.killed++;
+                            }
+                        }
+                    }
+                });
+
+                // 移除超出屏幕的子弹
+                if (bullet.x < 0 || bullet.x > canvas.width || bullet.y < 0 || bullet.y > canvas.height) {
+                    bullets.splice(idx, 1);
+                }
+            }
+
+        // ===== 生成支援单位 =====
+        function spawnSupportUnit(x, y) {
+                const types = ['archer', 'cannon'];
+                const type = types[Math.floor(Math.random() * types.length)];
+
+                // 找到最近的空位
+                const nearestEmpty = findNearestEmptyCell(x, y);
+                if (nearestEmpty) {
+                    // 简化：直接创建为小兵类型，但标记为支援单位
+                    const piece = createPiece(PIECE_TYPES.PAWN, nearestEmpty.col, nearestEmpty.row);
+                    piece.supportType = type;
+                    if (type === 'archer') {
+                        piece.attack = 8; // 射箭巫师：一次打2-3个
+                    } else if (type === 'cannon') {
+                        piece.attack = 12; // 大炮巫师：群体伤害
+                    }
+                }
+            }
+
+        // ===== 辅助函数 =====
+        function findNearestEnemy(x, y) {
+                let nearest = null;
+                let minDist = Infinity;
+                enemies.forEach(enemy => {
+                    const dist = getDistance({ x, y }, enemy);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        nearest = enemy;
+                    }
+                });
+                return nearest;
+            }
+
+        function findNearestPiece(x, y) {
+            let nearest = null;
+            let minDist = Infinity;
+            pieces.forEach(piece => {
+                const dist = getDistance({ x, y }, piece);
+                if (dist < minDist) {
+                    minDist = dist;
+                    nearest = piece;
+                }
+            });
+            return nearest;
+        }
+
+        function findNearestEmptyCell(x, y) {
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (!board[row][col].piece) {
+                        return { row, col };
+                    }
+                }
+            }
+            return null;
+        }
+
+        function getDistance(a, b) {
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function createExplosion(x, y, size) {
+            for (let i = 0; i < 10; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4,
+                    life: 30,
+                    color: `hsl(${Math.random() * 60}, 100%, 50%)`
+                });
+            }
+        }
+
+        function addEffect(x, y, text, size) {
+            effects.push({
+                x: x,
+                y: y,
+                text: text,
+                life: 60,
+                size: size || 30
+            });
+        }
+
+        // ===== 渲染 =====
+        function render() {
+                ctx.fillStyle = '#1a1a2e';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // 绘制棋盘
+                drawBoard();
+
+                // 绘制棋子
+                pieces.forEach(piece => drawPiece(piece));
+
+                // 绘制敌人
+                enemies.forEach(enemy => drawEnemy(enemy));
+
+                // 绘制子弹
+                bullets.forEach(bullet => drawBullet(bullet));
+
+                // 绘制特效
+                effects.forEach(effect => {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = `${effect.size}px Arial`;
+                    ctx.textAlign = 'center';
+                    ctx.fillText(effect.text, effect.x, effect.y);
+                });
+
+                // 绘制粒子
+                particles.forEach(particle => {
+                    ctx.fillStyle = particle.color;
+                    ctx.beginPath();
+                    ctx.arc(particle.x, particle.y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                // 绘制UI
+                drawUI();
+            }
+
+        // ===== 绘制棋盘 =====
+        function drawBoard() {
+                const startX = (canvas.width - BOARD_SIZE * CELL_SIZE) / 2;
+                const startY = (canvas.height - BOARD_SIZE * CELL_SIZE) / 2;
+
+                for (let row = 0; row < BOARD_SIZE; row++) {
+                    for (let col = 0; col < BOARD_SIZE; col++) {
+                        const x = startX + col * CELL_SIZE;
+                        const y = startY + row * CELL_SIZE;
+
+                        ctx.fillStyle = board[row][col].isBlack ? '#2d2d44' : '#3d3d5c';
+                        ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+
+                        ctx.strokeStyle = '#555';
+                        ctx.strokeRect(x, y, CELL_SIZE, CELL_SIZE);
+                    }
+                }
+            }
+
+        // ===== 绘制棋子 =====
+        function drawPiece(piece) {
+                const startX = (canvas.width - BOARD_SIZE * CELL_SIZE) / 2;
+                const startY = (canvas.height - BOARD_SIZE * CELL_SIZE) / 2;
+                const x = startX + piece.col * CELL_SIZE + CELL_SIZE / 2;
+                const y = startY + piece.row * CELL_SIZE + CELL_SIZE / 2;
+                piece.x = x;
+                piece.y = y;
+
+                const size = 20;
+                const hpPercent = piece.hp / piece.maxHp;
+
+                // 绘制棋子主体
+                ctx.fillStyle = getPieceColor(piece.type);
+                ctx.beginPath();
+                ctx.arc(x, y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 绘制边框
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // 绘制图标
+                ctx.fillStyle = '#fff';
+                ctx.font = '16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(getPieceIcon(piece.type), x, y);
+
+                // 绘制血条
+                ctx.fillStyle = '#f00';
+                ctx.fillRect(x - size, y + size + 2, size * 2 * hpPercent, 3);
+                ctx.fillStyle = '#333';
+                ctx.fillRect(x - size, y + size + 2, size * 2, 3);
+
+                // 小兵显示击败数
+                if (piece.type === PIECE_TYPES.PAWN && piece.killed > 0) {
+                    ctx.fillStyle = '#ff0';
+                    ctx.font = '10px Arial';
+                    ctx.fillText(`${piece.killed}/5`, x, y + size + 15);
+                }
+            }
+
+        // ===== 绘制敌人 =====
+        function drawEnemy(enemy) {
+                const size = enemy.size || 30;
+                const hpPercent = enemy.hp / enemy.maxHp;
+
+                // 绘制敌人主体
+                if (enemy.type === 'golden_boss') {
+                    ctx.fillStyle = '#ffd700';
+                } else if (enemy.type === 'lightning_boss') {
+                    ctx.fillStyle = enemy.armorBroken ? '#9c27b0' : '#4a148c';
+                } else {
+                    ctx.fillStyle = '#e94560';
+                }
+
+                ctx.beginPath();
+                ctx.arc(enemy.x, enemy.y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 绘制盔甲条
+                if (enemy.armor > 0) {
+                    const armorPercent = enemy.armor / enemy.maxArmor;
+                    ctx.fillStyle = '#ffd700';
+                    ctx.fillRect(enemy.x - size, enemy.y - size - 10, size * 2 * armorPercent, 5);
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(enemy.x - size, enemy.y - size - 10, size * 2, 5);
+                }
+
+                // 绘制血条
+                ctx.fillStyle = '#0f0';
+                ctx.fillRect(enemy.x - size, enemy.y - size - 5, size * 2 * hpPercent, 5);
+                ctx.fillStyle = '#333';
+                ctx.fillRect(enemy.x - size, enemy.y - size - 5, size * 2, 5);
+
+                // 绘制图标
+                ctx.fillStyle = '#fff';
+                ctx.font = `${size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(enemy.type.includes('boss') ? '👹' : '👾', enemy.x, enemy.y);
+            }
+
+        // ===== 绘制子弹 =====
+        function drawBullet(bullet) {
+                if (bullet.isLightning) {
+                    ctx.fillStyle = '#00ffff';
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = '#00ffff';
+                } else {
+                    ctx.fillStyle = '#ffd700';
+                    ctx.shadowBlur = 0;
+                }
+                ctx.beginPath();
+                ctx.arc(bullet.x, bullet.y, bullet.isLightning ? 6 : 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0; // Reset
+            }
+
+        // ===== 绘制UI =====
+        function drawUI() {
+                ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                ctx.fillRect(10, 10, 200, 100);
+
+                ctx.fillStyle = '#fff';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'left';
+                ctx.fillText(`关卡: ${level}`, 20, 30);
+                ctx.fillText(`棋子: ${pieces.length}`, 20, 50);
+                ctx.fillText(`敌人: ${enemies.length}`, 20, 70);
+                ctx.fillText(`击败: ${killedCount}`, 20, 90);
+
+                if (lightningBalls > 0) {
+                    ctx.fillStyle = '#ff0';
+                    ctx.fillText(`⚡闪电球: ${lightningBalls}`, 20, 110);
+                }
+            }
+
+        // ===== 辅助函数：棋子颜色和图标 =====
+        function getPieceColor(type) {
+                const colors = {
+                    [PIECE_TYPES.PAWN]: '#8b9dc3',
+                    [PIECE_TYPES.ROOK]: '#4ecdc4',
+                    [PIECE_TYPES.KNIGHT]: '#95e1d3',
+                    [PIECE_TYPES.BISHOP]: '#f38181',
+                    [PIECE_TYPES.KING]: '#ffd93d',
+                    [PIECE_TYPES.QUEEN]: '#ff6b6b'
+                };
+                return colors[type] || '#fff';
+            }
+
+        function getPieceIcon(type) {
+                const icons = {
+                    [PIECE_TYPES.PAWN]: '♟',
+                    [PIECE_TYPES.ROOK]: '♜',
+                    [PIECE_TYPES.KNIGHT]: '♞',
+                    [PIECE_TYPES.BISHOP]: '♝',
+                    [PIECE_TYPES.KING]: '♚',
+                    [PIECE_TYPES.QUEEN]: '♛'
+                };
+                return icons[type] || '?';
+            }
+    </script>
+</body>
+
+</html>

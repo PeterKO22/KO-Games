@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>龙龙大作战</title>
+    <script src="../common/ko_core.js"></script>
+    <style>
+        .dragon-select {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 30px;
+            border-radius: 15px;
+            z-index: 1000;
+            text-align: center;
+        }
+        .dragon-option {
+            display: inline-block;
+            margin: 20px;
+            padding: 20px;
+            border: 3px solid #fff;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .dragon-option:hover {
+            border-color: #ffd700;
+            transform: scale(1.1);
+        }
+        .dragon-option.selected {
+            border-color: #00e676;
+            background: rgba(0, 230, 118, 0.2);
+        }
+    </style>
+</head>
+<body>
+<script>
+    // --- Dragon Battle Game Logic ---
+    let canvas, ctx;
+    let gameState = 'selecting'; // selecting, playing, paused
+    let player, enemies = [], bullets = [], explosions = [], energyBalls = [];
+    let selectedDragonType = null;
+    let renderLoopRunning = false;
+    
+    // 龙的类型配置
+    const DRAGON_TYPES = {
+        normal: {
+            name: '普通龙',
+            hp: 100,
+            maxHp: 100,
+            speed: 5,
+            bulletCost: 1,
+            bulletDamage: 10,
+            color: '#42a5f5',
+            bulletColor: '#2196f3'
+        },
+        taiji: {
+            name: '太极龙',
+            hp: 80,
+            maxHp: 80,
+            speed: 7,
+            bulletCost: 1, // 改为1，但每2次射击才消耗1能量（通过计数器实现）
+            bulletDamage: 8,
+            color: '#000',
+            bulletColor: '#fff',
+            penetrate: true
+        },
+        fire: {
+            name: '火龙',
+            hp: 120,
+            maxHp: 120,
+            speed: 3,
+            bulletCost: 2,
+            bulletDamage: 20,
+            color: '#ff5722',
+            bulletColor: '#ff6b6b',
+            explosion: true
+        }
+    };
+
+    // 技能图标 (SVG Strings)
+    const ICON_BREATH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C8 2 5 5 5 9c0 2 1 4 2 5M12 2c4 0 7 3 7 7 0 2-1 4-2 5M12 2v20M5 9h14M5 15h14" stroke="#ff5722" fill="none"/><circle cx="12" cy="12" r="3" fill="#ff6b6b"/></svg>`;
+    const ICON_FREEZE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" stroke="#2196f3"/><path d="M12 6v6l4 2" stroke="#2196f3"/></svg>`;
+    const ICON_SHIELD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3z" fill="#00e676" stroke="none"/></svg>`;
+    const ICON_SPEED = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="#ffd700" stroke="none"/></svg>`;
+    const ICON_FIREPOWER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-1.12-2.5-2.5-2.5S6 10.62 6 12s1.12 2.5 2.5 2.5z" fill="#ff9800"/><path d="M14 8C14 5.79 15.79 4 18 4s4 1.79 4 4-1.79 4-4 4" stroke="#ff9800"/><path d="M6 18.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="#ff9800"/></svg>`;
+
+    // Core Integration
+    KOCore.init({
+        boosts: [
+            // 必杀技
+            { id: 'breath', name: '龙息爆发', cost: 15, icon: ICON_BREATH, type: 'ultimate', desc: '全屏清空敌人' },
+            { id: 'freeze', name: '时间暂停', cost: 18, icon: ICON_FREEZE, type: 'ultimate', desc: '暂停敌人3秒' },
+            // 专属增益
+            { id: 'shield', name: '护盾强化', cost: 6, icon: ICON_SHIELD, type: 'exclusive', desc: '免疫伤害5秒' },
+            { id: 'speed', name: '速度提升', cost: 5, icon: ICON_SPEED, type: 'exclusive', desc: '速度+50%持续10秒' },
+            { id: 'firepower', name: '火力增强', cost: 8, icon: ICON_FIREPOWER, type: 'exclusive', desc: '伤害+50%持续15秒' }
+        ],
+        onInit: (container) => {
+            // 如果canvas已存在，不要重复创建
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                container.appendChild(canvas);
+                ctx = canvas.getContext('2d');
+                
+                const resize = () => {
+                    canvas.width = container.clientWidth;
+                    canvas.height = container.clientHeight;
+                };
+                window.onresize = resize;
+                resize();
+            }
+            
+            // 默认选择普通龙
+            if (!selectedDragonType) {
+                selectedDragonType = 'normal';
+            }
+            
+            // 只有在选择界面时才显示选择界面
+            if (gameState === 'selecting' || !player) {
+                showDragonSelection();
+            }
+            
+            // 确保渲染循环运行
+            if (!renderLoopRunning) {
+                renderLoopRunning = true;
+                renderLoop();
+            }
+        },
+        onStart: () => { 
+            // 如果没有选择，默认选择普通龙
+            if (!selectedDragonType) {
+                selectedDragonType = 'normal';
+            }
+            // 只有在还没有初始化时才初始化
+            if (!player || gameState !== 'playing') {
+                gameState = 'playing'; 
+                initWorld(KOCore.progress.level || 1);
+                spawnEnemy();
+            }
+        },
+        onPause: () => { gameState = 'paused'; },
+        onResume: () => { gameState = 'playing'; },
+        onBossWarning: () => {
+            enemies = [];
+            spawnBoss();
+        },
+        onLevelStart: (lvl) => {
+            // 保留当前能量和进度，只重置游戏世界
+            initWorld(lvl);
+            gameState = 'playing';
+            spawnEnemy();
+        },
+        // === 专属技能触发 ===
+        onBoostTrigger: (id) => {
+            if(id === 'breath') fireDragonBreath();
+            if(id === 'freeze') activateTimeFreeze();
+            if(id === 'shield') activateShield();
+            if(id === 'speed') activateSpeedBoost();
+            if(id === 'firepower') activateFirepowerBoost();
+        },
+        
+        // === 手工接管模式 ===
+        onManualStart: () => { 
+            player.manualMode = true;
+            console.log('Manual mode activated');
+        },
+        onManualEnd: () => { 
+            player.manualMode = false;
+            console.log('Manual mode ended');
+        },
+        
+        // === 通用增益：生命恢复 ===
+        onBuffHeal: (amt) => { 
+            if(player) {
+                player.hp = Math.min(player.maxHp, player.hp + amt); 
+                explosions.push({x:player.x, y:player.y, r:1, maxR:30, color:'#00e676'});
+            }
+        },
+        
+        // === 通用增益：攻击增强 ===
+        onBuffAtk: (multiplier, duration) => { 
+            if(player) {
+                player.atkBuff = duration * 60;
+                player.atkMultiplier = multiplier || 1.5;
+                explosions.push({x:player.x, y:player.y, r:1, maxR:40, color:'#ff9800'});
+            }
+        },
+        
+        // === 通用增益：防御增强 ===
+        onBuffDef: (multiplier, duration) => {
+            if(player) {
+                player.defBuff = duration * 60;
+                player.defMultiplier = multiplier || 0.7;
+                explosions.push({x:player.x, y:player.y, r:1, maxR:40, color:'#2196f3'});
+            }
+        },
+        
+        onAnswerCorrect: () => { 
+            if(player && player.hp < player.maxHp) player.hp += 0.5; 
+        }
+    });
+
+    function showDragonSelection() {
+        gameState = 'selecting';
+        // 查找KOCore的容器
+        const container = canvas ? canvas.parentElement : document.body;
+        const selectDiv = document.createElement('div');
+        selectDiv.className = 'dragon-select';
+        selectDiv.style.position = 'absolute';
+        selectDiv.style.top = '50%';
+        selectDiv.style.left = '50%';
+        selectDiv.style.transform = 'translate(-50%, -50%)';
+        selectDiv.style.background = 'rgba(0, 0, 0, 0.9)';
+        selectDiv.style.padding = '30px';
+        selectDiv.style.borderRadius = '15px';
+        selectDiv.style.zIndex = '10000';
+        selectDiv.style.textAlign = 'center';
+        selectDiv.style.border = '2px solid #00e676';
+        selectDiv.innerHTML = `
+            <h2 style="color: #fff; margin-bottom: 20px;">选择你的龙</h2>
+            <div class="dragon-option" data-type="normal" style="display: inline-block; margin: 20px; padding: 20px; border: 3px solid ${selectedDragonType === 'normal' ? '#00e676' : '#fff'}; border-radius: 10px; cursor: pointer; transition: all 0.3s; background: ${selectedDragonType === 'normal' ? 'rgba(0, 230, 118, 0.2)' : 'transparent'};">
+                <h3 style="color: #42a5f5;">普通龙</h3>
+                <p style="color: #ccc;">血量: 100 | 速度: 中等 | 平衡型</p>
+            </div>
+            <div class="dragon-option" data-type="taiji" style="display: inline-block; margin: 20px; padding: 20px; border: 3px solid ${selectedDragonType === 'taiji' ? '#00e676' : '#fff'}; border-radius: 10px; cursor: pointer; transition: all 0.3s; background: ${selectedDragonType === 'taiji' ? 'rgba(0, 230, 118, 0.2)' : 'transparent'};">
+                <h3 style="color: #000; background: #fff; padding: 5px; border-radius: 5px;">太极龙</h3>
+                <p style="color: #ccc;">血量: 80 | 速度: 快 | 穿透子弹</p>
+            </div>
+            <div class="dragon-option" data-type="fire" style="display: inline-block; margin: 20px; padding: 20px; border: 3px solid ${selectedDragonType === 'fire' ? '#00e676' : '#fff'}; border-radius: 10px; cursor: pointer; transition: all 0.3s; background: ${selectedDragonType === 'fire' ? 'rgba(0, 230, 118, 0.2)' : 'transparent'};">
+                <h3 style="color: #ff5722;">火龙</h3>
+                <p style="color: #ccc;">血量: 120 | 速度: 慢 | 爆炸伤害</p>
+            </div>
+            <button id="startBtn" style="margin-top: 20px; padding: 10px 30px; font-size: 18px; background: #00e676; border: none; border-radius: 5px; cursor: pointer; color: #fff; font-weight: bold;">开始游戏</button>
+        `;
+        container.appendChild(selectDiv);
+        
+        selectDiv.querySelectorAll('.dragon-option').forEach(opt => {
+            opt.addEventListener('click', () => {
+                selectDiv.querySelectorAll('.dragon-option').forEach(o => {
+                    o.style.border = '3px solid #fff';
+                    o.style.background = 'transparent';
+                });
+                opt.style.border = '3px solid #00e676';
+                opt.style.background = 'rgba(0, 230, 118, 0.2)';
+                selectedDragonType = opt.dataset.type;
+            });
+        });
+        
+        document.getElementById('startBtn').addEventListener('click', () => {
+            selectDiv.remove();
+            // 确保使用当前关卡等级
+            initWorld(KOCore.progress.level || 1);
+            gameState = 'playing';
+            spawnEnemy();
+        });
+        
+        // 5秒后自动开始（如果用户没有选择）
+        setTimeout(() => {
+            if (gameState === 'selecting' && selectDiv.parentElement) {
+                selectDiv.remove();
+                if (!selectedDragonType) selectedDragonType = 'normal';
+                // 确保使用当前关卡等级，不重置能量
+                initWorld(KOCore.progress.level || 1);
+                gameState = 'playing';
+                spawnEnemy();
+            }
+        }, 5000);
+    }
+
+    function initWorld(level) {
+        // 确保有选择龙类型
+        if (!selectedDragonType) {
+            selectedDragonType = 'normal';
+        }
+        const dragonConfig = DRAGON_TYPES[selectedDragonType];
+        // 确保canvas有尺寸
+        if (!canvas.width || !canvas.height) {
+            canvas.width = canvas.clientWidth || 800;
+            canvas.height = canvas.clientHeight || 600;
+        }
+        // 如果玩家已存在，保留当前HP（除非HP为0）
+        const currentHp = (player && player.hp > 0) ? player.hp : (dragonConfig.hp + (level * 10));
+        const currentMaxHp = dragonConfig.maxHp + (level * 10);
+        player = { 
+            x: canvas.width / 2, 
+            y: canvas.height - 100, 
+            angle: -Math.PI / 2,
+            hp: Math.min(currentHp, currentMaxHp),
+            maxHp: currentMaxHp,
+            speed: dragonConfig.speed,
+            bulletCost: dragonConfig.bulletCost,
+            bulletDamage: dragonConfig.bulletDamage,
+            color: dragonConfig.color,
+            bulletColor: dragonConfig.bulletColor,
+            penetrate: dragonConfig.penetrate || false,
+            explosion: dragonConfig.explosion || false,
+            type: selectedDragonType,
+            atkBuff: 0,
+            atkMultiplier: 1,
+            defBuff: 0,
+            defMultiplier: 1,
+            shieldBuff: 0,
+            speedBuff: 0,
+            manualMode: false,
+            lastShot: 0
+        };
+        enemies = [];
+        bullets = [];
+        explosions = [];
+        energyBalls = [];
+    }
+
+    function spawnBoss() {
+        enemies.push({
+            x: canvas.width / 2,
+            y: 100,
+            angle: 0,
+            hp: 500 + (KOCore.progress.level * 100),
+            maxHp: 500 + (KOCore.progress.level * 100),
+            isBoss: true,
+            size: 80,
+            speed: 1,
+            cooldown: 0,
+            attackCooldown: 0,
+            type: 'boss'
+        });
+    }
+
+    function spawnEnemy() {
+        const solved = KOCore.progress.questionsSolved;
+        let enemyType = 'small';
+        let count = 1;
+        
+        if (solved < 10) {
+            enemyType = 'small';
+            count = 2 + Math.floor(solved / 3);
+        } else if (solved < 20) {
+            enemyType = 'flying';
+            count = 1 + Math.floor(solved / 5);
+        } else if (solved < 30) {
+            enemyType = 'elite';
+            count = 1 + Math.floor(solved / 10);
+        }
+        
+        for (let i = 0; i < count && enemies.length < 5 + KOCore.progress.level; i++) {
+            let ex, ey, dist;
+            do {
+                ex = Math.random() * canvas.width;
+                ey = Math.random() * (canvas.height * 0.6);
+                dist = Math.hypot(ex - player.x, ey - player.y);
+            } while(dist < 150);
+            
+            let enemyConfig = {
+                small: { hp: 20, speed: 2, size: 20, color: '#9ccc65' },
+                flying: { hp: 50, speed: 3, size: 30, color: '#ff9800' },
+                elite: { hp: 100, speed: 4, size: 40, color: '#e91e63' }
+            }[enemyType];
+            
+            enemies.push({
+                x: ex,
+                y: ey,
+                angle: 0,
+                hp: enemyConfig.hp,
+                maxHp: enemyConfig.hp,
+                speed: enemyConfig.speed,
+                size: enemyConfig.size,
+                color: enemyConfig.color,
+                isBoss: false,
+                cooldown: 0,
+                type: enemyType
+            });
+        }
+    }
+
+    function fireDragonBreath() {
+        enemies.forEach(e => {
+            explosions.push({x:e.x, y:e.y, r:1, maxR:60, color:'#ff5722'});
+            if (e.isBoss) {
+                e.hp -= 100;
+            } else {
+                e.hp = 0;
+            }
+        });
+        enemies = enemies.filter(e => e.hp > 0);
+        if(KOCore.progress.bossActive && enemies.length === 0) {
+            KOCore.levelComplete();
+        }
+    }
+
+    function activateTimeFreeze() {
+        enemies.forEach(e => {
+            e.frozen = 180; // 3秒 = 180帧
+        });
+        explosions.push({x:canvas.width/2, y:canvas.height/2, r:1, maxR:200, color:'#2196f3'});
+    }
+
+    function activateShield() {
+        player.shieldBuff = 300; // 5秒
+        explosions.push({x:player.x, y:player.y, r:1, maxR:50, color:'#00e676'});
+    }
+
+    function activateSpeedBoost() {
+        player.speedBuff = 600; // 10秒
+        player.speedMultiplier = 1.5;
+        explosions.push({x:player.x, y:player.y, r:1, maxR:40, color:'#ffd93d'});
+    }
+
+    function activateFirepowerBoost() {
+        player.firepowerBuff = 900; // 15秒
+        player.firepowerMultiplier = 1.5;
+        explosions.push({x:player.x, y:player.y, r:1, maxR:40, color:'#ff9800'});
+    }
+
+    function drawDragon(x, y, angle, type, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle + Math.PI / 2);
+        
+        // 龙身
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 25, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // 龙头
+        ctx.beginPath();
+        ctx.arc(-20, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // 眼睛
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(-25, -3, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#000';
+        ctx.beginPath();
+        ctx.arc(-25, -3, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // 龙角
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-28, -8);
+        ctx.lineTo(-32, -15);
+        ctx.moveTo(-22, -8);
+        ctx.lineTo(-18, -15);
+        ctx.stroke();
+        
+        // 翅膀
+        if (type === 'taiji') {
+            // 太极图案
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(0, -10, 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(0, 10, 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(0, 10, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(0, -10, 7, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            // 普通翅膀
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(10, -5);
+            ctx.lineTo(25, -15);
+            ctx.lineTo(20, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(10, 5);
+            ctx.lineTo(25, 15);
+            ctx.lineTo(20, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+        
+        // 火焰效果（火龙）
+        if (type === 'fire') {
+            ctx.fillStyle = '#ff6b6b';
+            ctx.beginPath();
+            ctx.moveTo(20, 0);
+            ctx.lineTo(30, -5);
+            ctx.lineTo(35, 0);
+            ctx.lineTo(30, 5);
+            ctx.closePath();
+            ctx.fill();
+        }
+        
+        ctx.restore();
+    }
+
+    function renderLoop() {
+        // 确保canvas有尺寸
+        if (!canvas.width || !canvas.height) {
+            canvas.width = canvas.clientWidth || 800;
+            canvas.height = canvas.clientHeight || 600;
+        }
+        
+        // 背景渐变
+        const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, '#1a237e');
+        gradient.addColorStop(1, '#0d47a1');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // 云朵
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+        for (let i = 0; i < 5; i++) {
+            const cloudX = (Date.now() / 50 + i * 200) % (canvas.width + 100) - 50;
+            const cloudY = 50 + i * 80;
+            ctx.beginPath();
+            ctx.arc(cloudX, cloudY, 20, 0, Math.PI * 2);
+            ctx.arc(cloudX + 25, cloudY, 25, 0, Math.PI * 2);
+            ctx.arc(cloudX + 50, cloudY, 20, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // 在选择界面时也绘制一些预览
+        if (gameState === 'selecting') {
+            // 在选择界面时显示提示
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.font = '24px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('请选择你的龙', canvas.width / 2, canvas.height / 2 - 100);
+            ctx.font = '16px Arial';
+            ctx.fillText('（5秒后自动开始）', canvas.width / 2, canvas.height / 2 - 70);
+        }
+
+        if(gameState === 'playing') {
+            if (!player) {
+                // 如果还没有初始化，立即初始化
+                if (!selectedDragonType) selectedDragonType = 'normal';
+                initWorld(KOCore.progress.level || 1);
+                spawnEnemy();
+            }
+            updateLogic();
+        }
+
+        // 绘制能量球
+        energyBalls.forEach(ball => {
+            ctx.fillStyle = '#ffd700';
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        });
+
+        // 绘制玩家
+        if (player) {
+            // 护盾效果
+            if (player.shieldBuff > 0) {
+                ctx.strokeStyle = 'rgba(0, 230, 118, 0.5)';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, 35, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            
+            drawDragon(player.x, player.y, player.angle, player.type, player.color);
+            
+            // HP条
+            ctx.fillStyle = '#333';
+            ctx.fillRect(player.x - 40, player.y - 50, 80, 8);
+            ctx.fillStyle = '#e91e63';
+            ctx.fillRect(player.x - 40, player.y - 50, 80 * (player.hp / player.maxHp), 8);
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(player.x - 40, player.y - 50, 80, 8);
+        }
+
+        // 绘制敌人
+        enemies.forEach(e => {
+            if (e.frozen > 0) {
+                ctx.globalAlpha = 0.5;
+            }
+            
+            ctx.fillStyle = e.color;
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, e.size / 2, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // BOSS特殊绘制
+            if (e.isBoss) {
+                ctx.strokeStyle = '#ffd700';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                // 眼睛
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(e.x - 15, e.y - 10, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(e.x + 15, e.y - 10, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            // HP条
+            ctx.fillStyle = '#333';
+            ctx.fillRect(e.x - e.size/2, e.y - e.size/2 - 10, e.size, 5);
+            ctx.fillStyle = e.isBoss ? '#e91e63' : '#00e676';
+            ctx.fillRect(e.x - e.size/2, e.y - e.size/2 - 10, e.size * (e.hp / e.maxHp), 5);
+            
+            ctx.globalAlpha = 1;
+        });
+
+        // 绘制子弹
+        bullets.forEach(b => {
+            ctx.fillStyle = b.color;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+            ctx.fill();
+            if (b.explosion) {
+                ctx.strokeStyle = '#ff6b6b';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        });
+
+        // 绘制爆炸效果
+        explosions.forEach(e => {
+            ctx.globalAlpha = 1 - (e.r / e.maxR);
+            ctx.fillStyle = e.color;
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            e.r += 2;
+        });
+        explosions = explosions.filter(e => e.r < e.maxR);
+
+        // UI信息
+        ctx.fillStyle = 'white';
+        ctx.font = '16px monospace';
+        // 始终显示能量，即使没有选择龙
+        ctx.fillText(`能量: ${Math.floor(KOCore.energy)}`, 10, 40);
+        if (player) {
+            ctx.fillText(`HP: ${Math.floor(player.hp)} / ${player.maxHp}`, 10, 20);
+        }
+        
+        if (gameState === 'selecting') {
+            // 在选择界面时也显示能量
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`当前能量: ${Math.floor(KOCore.energy)}`, canvas.width / 2, canvas.height / 2 + 50);
+            ctx.textAlign = 'left';
+        }
+
+        requestAnimationFrame(renderLoop);
+    }
+
+    function updateLogic() {
+        if (!player) return;
+        
+        // 增益效果倒计时
+        if(player.atkBuff > 0) { 
+            player.atkBuff--; 
+            if(player.atkBuff <= 0) player.atkMultiplier = 1; 
+        }
+        if(player.defBuff > 0) { 
+            player.defBuff--; 
+            if(player.defBuff <= 0) player.defMultiplier = 1; 
+        }
+        if(player.shieldBuff > 0) { 
+            player.shieldBuff--; 
+            if(player.shieldBuff <= 0) player.shieldMultiplier = 1; 
+        }
+        if(player.speedBuff > 0) { 
+            player.speedBuff--; 
+            if(player.speedBuff <= 0) player.speedMultiplier = 1; 
+        }
+        if(player.firepowerBuff > 0) { 
+            player.firepowerBuff--; 
+            if(player.firepowerBuff <= 0) player.firepowerMultiplier = 1; 
+        }
+
+        // 玩家移动（自动或手动）
+        let moveSpeed = player.speed * (player.speedMultiplier || 1);
+        
+        if (player.manualMode) {
+            // 手工接管模式：键盘控制
+            // 这里可以添加键盘事件处理
+        } else {
+            // 自动移动：躲避敌人并保持距离
+            let nearestEnemy = enemies[0];
+            if (nearestEnemy) {
+                let dx = nearestEnemy.x - player.x;
+                let dy = nearestEnemy.y - player.y;
+                let dist = Math.hypot(dx, dy);
+                
+                // 保持安全距离
+                if (dist < 150) {
+                    // 远离敌人
+                    player.x -= (dx / dist) * moveSpeed;
+                    player.y -= (dy / dist) * moveSpeed;
+                } else if (dist > 200) {
+                    // 靠近敌人
+                    player.x += (dx / dist) * moveSpeed * 0.5;
+                    player.y += (dy / dist) * moveSpeed * 0.5;
+                }
+                
+                player.angle = Math.atan2(dy, dx);
+            }
+            
+            // 边界限制
+            player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
+            player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+            
+            // 自动射击
+            // 对于太极龙，每2次射击消耗1能量，所以只要有1能量就可以射击
+            const canShoot = player.type === 'taiji' 
+                ? KOCore.energy >= 1
+                : KOCore.energy >= player.bulletCost;
+                
+            if (nearestEnemy && canShoot) {
+                player.lastShot++;
+                if (player.lastShot > 30) { // 每30帧射击一次
+                    fireBullet();
+                    player.lastShot = 0;
+                }
+            }
+        }
+
+        // 敌人AI
+        enemies.forEach(e => {
+            if (e.frozen > 0) {
+                e.frozen--;
+                return;
+            }
+            
+            let dx = player.x - e.x;
+            let dy = player.y - e.y;
+            let dist = Math.hypot(dx, dy);
+            
+            // 移动向玩家
+            if (dist > 50) {
+                e.x += (dx / dist) * e.speed;
+                e.y += (dy / dist) * e.speed;
+            }
+            
+            // 敌人射击
+            e.cooldown--;
+            if (e.cooldown <= 0 && dist < 400) {
+                let angle = Math.atan2(dy, dx);
+                bullets.push({
+                    x: e.x,
+                    y: e.y,
+                    vx: Math.cos(angle) * 3,
+                    vy: Math.sin(angle) * 3,
+                    owner: 'enemy',
+                    damage: e.isBoss ? 5 : 2,
+                    size: e.isBoss ? 6 : 4,
+                    color: '#ff5252'
+                });
+                e.cooldown = e.isBoss ? 30 : 60;
+            }
+        });
+
+        // 子弹更新
+        bullets.forEach(b => {
+            b.x += b.vx;
+            b.y += b.vy;
+            
+            // 玩家子弹
+            if (b.owner === 'player') {
+                let hit = false;
+                enemies.forEach(e => {
+                    if (Math.hypot(b.x - e.x, b.y - e.y) < e.size / 2) {
+                        let damage = b.damage * (player.atkMultiplier || 1) * (player.firepowerMultiplier || 1);
+                        e.hp -= damage;
+                        hit = true;
+                        
+                        if (b.explosion) {
+                            // 爆炸范围伤害
+                            enemies.forEach(e2 => {
+                                let dist = Math.hypot(b.x - e2.x, b.y - e2.y);
+                                if (dist < 50) {
+                                    e2.hp -= damage * 0.5;
+                                }
+                            });
+                            explosions.push({x:b.x, y:b.y, r:1, maxR:50, color:'#ff6b6b'});
+                        } else {
+                            explosions.push({x:e.x, y:e.y, r:1, maxR:20, color:'orange'});
+                        }
+                        
+                        if (!b.penetrate) {
+                            b.dead = true;
+                        }
+                    }
+                });
+                
+                if (hit && !b.penetrate) {
+                    b.dead = true;
+                }
+            } else {
+                // 敌人子弹
+                if (Math.hypot(b.x - player.x, b.y - player.y) < 25) {
+                    if (player.shieldBuff > 0) {
+                        // 护盾免疫伤害
+                        explosions.push({x:b.x, y:b.y, r:1, maxR:15, color:'#00e676'});
+                    } else {
+                        let damage = b.damage * (player.defMultiplier || 1);
+                        player.hp -= damage;
+                        explosions.push({x:player.x, y:player.y, r:1, maxR:20, color:'red'});
+                    }
+                    b.dead = true;
+                }
+            }
+            
+            // 边界检查
+            if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+                b.dead = true;
+            }
+        });
+        
+        bullets = bullets.filter(b => !b.dead);
+
+        // 能量球更新
+        energyBalls.forEach(ball => {
+            let dist = Math.hypot(ball.x - player.x, ball.y - player.y);
+            if (dist < 30) {
+                KOCore.energy += ball.value;
+                KOCore.updateEnergyUI(); // 同步更新UI
+                explosions.push({x:ball.x, y:ball.y, r:1, maxR:20, color:'#ffd700'});
+                ball.dead = true;
+            } else {
+                // 向玩家移动
+                let dx = player.x - ball.x;
+                let dy = player.y - ball.y;
+                ball.x += (dx / dist) * 2;
+                ball.y += (dy / dist) * 2;
+            }
+        });
+        energyBalls = energyBalls.filter(b => !b.dead);
+
+        // 清理死亡的敌人
+        enemies.forEach(e => {
+            if (e.hp <= 0) {
+                explosions.push({x:e.x, y:e.y, r:1, maxR:30, color:e.color});
+                // 掉落能量球
+                if (Math.random() < 0.3) {
+                    energyBalls.push({
+                        x: e.x,
+                        y: e.y,
+                        r: 8,
+                        value: e.isBoss ? 10 : 3
+                    });
+                }
+                if (e.isBoss) {
+                    KOCore.levelComplete();
+                }
+            }
+        });
+        enemies = enemies.filter(e => e.hp > 0);
+
+        // 生成新敌人
+        if (!KOCore.progress.bossActive && Math.random() < 0.01) {
+            spawnEnemy();
+        }
+
+        // 游戏结束检查
+        if (player && player.hp <= 0) {
+            gameState = 'idle';
+            // 延迟重启，给玩家看到游戏结束画面
+            setTimeout(() => {
+                // 只重置游戏状态，不重置能量
+                gameState = 'playing';
+                initWorld(KOCore.progress.level);
+                spawnEnemy();
+            }, 2000);
+        }
+    }
+
+    function fireBullet() {
+        // 对于太极龙，每2次射击消耗1能量
+        if (player.type === 'taiji') {
+            player.shotCounter++;
+            if (player.shotCounter >= 2) {
+                if (KOCore.energy < 1) return;
+                KOCore.energy -= 1;
+                player.shotCounter = 0;
+                KOCore.updateEnergyUI(); // 同步更新UI
+            }
+            // 如果shotCounter < 2，不消耗能量，但继续射击
+        } else {
+            if (KOCore.energy < player.bulletCost) return;
+            KOCore.energy -= player.bulletCost;
+            KOCore.updateEnergyUI(); // 同步更新UI
+        }
+        
+        let nearestEnemy = enemies[0];
+        if (nearestEnemy) {
+            let dx = nearestEnemy.x - player.x;
+            let dy = nearestEnemy.y - player.y;
+            let angle = Math.atan2(dy, dx);
+            
+            let damage = player.bulletDamage * (player.atkMultiplier || 1) * (player.firepowerMultiplier || 1);
+            
+            bullets.push({
+                x: player.x,
+                y: player.y,
+                vx: Math.cos(angle) * 8,
+                vy: Math.sin(angle) * 8,
+                owner: 'player',
+                damage: damage,
+                size: 5,
+                color: player.bulletColor,
+                penetrate: player.penetrate || false,
+                explosion: player.explosion || false
+            });
+        }
+    }
+
+    // 键盘控制（手工接管模式）
+    let keys = {};
+    window.addEventListener('keydown', (e) => {
+        keys[e.key] = true;
+        if (player && player.manualMode) {
+            let moveSpeed = player.speed * (player.speedMultiplier || 1);
+            if (keys['ArrowUp'] || keys['w'] || keys['W']) player.y -= moveSpeed;
+            if (keys['ArrowDown'] || keys['s'] || keys['S']) player.y += moveSpeed;
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) player.x -= moveSpeed;
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) player.x += moveSpeed;
+            if (keys[' ']) {
+                fireBullet();
+            }
+        }
+    });
+    window.addEventListener('keyup', (e) => {
+        keys[e.key] = false;
+    });
+
+</script>
+</body>
+</html>
+

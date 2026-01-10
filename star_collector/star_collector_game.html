@@ -191,8 +191,8 @@
         // 生成敌人
         for (let i = 0; i < CONFIG.enemyCount; i++) {
             spawnEnemy();
+            }
         }
-    }
 
     function spawnStar() {
         stars.push({
@@ -346,8 +346,8 @@
                     player.hp = player.maxHp * 0.3;
                 }
             }
-        });
-        
+                    });
+                    
         // 空格键攻击
         if (keys[' ']) {
             keys[' '] = false; // 防止连发
@@ -410,7 +410,7 @@
             type: 'circle', radius: 0, targetRadius: CONFIG.ultimateRadius,
             color: 'rgba(255, 215, 0, 0.6)', life: 30, expanding: true
         });
-        
+                
         // 屏幕闪烁
         effects.push({ type: 'flash', color: 'rgba(255, 215, 0, 0.8)', life: 15 });
         
@@ -429,7 +429,7 @@
         
         playSound('ultimate');
     }
-
+    
     function activateShield() {
         shieldActive = true;
         shieldTimer = 150; // 5秒 @ 30fps
@@ -441,7 +441,7 @@
     function addEffect(x, y, text, life) {
         effects.push({ x, y, text, life, startLife: life, vy: -1 });
     }
-
+    
     function addParticles(x, y, color, count) {
         for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;

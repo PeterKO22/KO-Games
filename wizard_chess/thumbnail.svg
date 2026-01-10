@@ -1,0 +1,32 @@
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background -->
+  <rect width="200" height="200" fill="#1a1a2e"/>
+  
+  <!-- Chess Board -->
+  <g opacity="0.3">
+    <rect x="50" y="50" width="100" height="100" fill="#2d2d44"/>
+    <rect x="50" y="50" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="100" y="50" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="75" y="75" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="125" y="75" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="50" y="100" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="100" y="100" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="75" y="125" width="25" height="25" fill="#3d3d5c"/>
+    <rect x="125" y="125" width="25" height="25" fill="#3d3d5c"/>
+  </g>
+  
+  <!-- Chess Pieces -->
+  <text x="100" y="90" font-size="40" fill="#ffd93d" text-anchor="middle" font-family="Arial, sans-serif">?</text>
+  <text x="75" y="115" font-size="25" fill="#8b9dc3" text-anchor="middle" font-family="Arial, sans-serif">?</text>
+  <text x="125" y="115" font-size="25" fill="#4ecdc4" text-anchor="middle" font-family="Arial, sans-serif">?</text>
+  
+  <!-- Enemy -->
+  <circle cx="100" cy="60" r="15" fill="#e94560" opacity="0.8"/>
+  <text x="100" y="65" font-size="20" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif">??</text>
+  
+  <!-- Magic Effect -->
+  <text x="100" y="140" font-size="20" fill="#ffd700" text-anchor="middle" font-family="Arial, sans-serif">?</text>
+  
+  <!-- Title -->
+  <text x="100" y="180" font-size="16" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Arial, sans-serif">????</text>
+</svg>

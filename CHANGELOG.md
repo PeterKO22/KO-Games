@@ -2,6 +2,16 @@
 
 All notable changes to KO-Games will be documented in this file.
 
+## [0.2.1] - 2025-01-27
+
+### 🎮 New Games
+- **Cat Battle** - 猫猫大作战 - 射击/动作/策略/猫猫
+- **Dragon Battle** - 龙龙大作战 - 射击/动作/策略/龙
+
+### 🔧 Improvements
+- 优化游戏列表加载性能
+- 更新游戏文档
+
 ## [0.2.0] - 2025-11-30
 
 ### 🎮 Games (6 games)
@@ -50,7 +60,7 @@ KO-Games/
 ├── data/               # Question banks & CSV
 ├── tools/              # Generator scripts
 ├── assets/             # Screenshots
-└── [game_dirs]/        # 6 games
+└── [game_dirs]/        # 8 games
 ```
 
 ## [0.1.0] - 2025-11-29

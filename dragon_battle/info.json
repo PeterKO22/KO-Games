@@ -1,0 +1,10 @@
+{
+    "id": "dragon_battle",
+    "title": "龙龙大作战",
+    "description": "选择你的龙，在天空中与怪物战斗！通过答题积攒能量，释放技能，战胜所有敌人！",
+    "tags": ["射击", "动作", "策略", "龙"],
+    "author": "AI Generated",
+    "entry": "dragon_battle_game.html",
+    "date": "2025-01-27"
+}
+
